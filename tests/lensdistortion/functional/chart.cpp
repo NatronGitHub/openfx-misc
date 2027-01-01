@@ -88,7 +88,7 @@ struct Scene
     Values lens = {-0.12, 0.02, 0., 0.};
     Homography view = kFacing;
     double spacing = 80.; // in pixels, before the lens and the view
-    double size = 0.; // the radius of the dots, relative to the spacing; 0: usual ones
+    double size = 0.; // the radius of the dots, or the width of the lines, relative to the spacing; 0: usual ones
     int columns = 0, rows = 0; // the chart's squares, centered; 0: it has no end
     bool clutter = false; // around a chart that has an end: patches of random brightness, like a rotated checkerboard
     double dark = 0.1, light = 0.9;
@@ -107,7 +107,7 @@ formatOf(const Scene& s)
 double
 sizeOf(const Scene& s)
 {
-    return (s.size > 0.) ? s.size : 0.25;
+    return (s.size > 0.) ? s.size : (s.type == Type::eDots) ? 0.25 : 0.06;
 }
 
 struct Picture
@@ -151,26 +151,57 @@ blurAndNoise(double blur,
         kernel[k + radius] = (blur > 0.) ? std::exp(-0.5 * k * k / (blur * blur)) : 1.;
         sum += kernel[k + radius];
     }
-    for (int pass = 0; pass < 2; ++pass) { // along x, then along y
-        const std::vector<float> in = picture->data;
-        for (int y = 0; y < h; ++y) {
+    // the kernel is applied to whole rows, which compilers do several pixels at a time
+    std::vector<double> sums(w);
+    const auto store = [&](float* row) {
+        for (int x = 0; x < w; ++x) {
+            row[x] = static_cast<float>(sums[x] / sum);
+            sums[x] = 0.;
+        }
+    };
+    std::vector<float> line(w + 2 * radius);
+    for (int y = 0; y < h; ++y) { // along x
+        float* const row = picture->data.data() + static_cast<std::ptrdiff_t>(y) * w;
+        for (int x = 0; x < w + 2 * radius; ++x) {
+            line[x] = row[(std::min)( (std::max)(x - radius, 0), w - 1 )];
+        }
+        for (int k = 0; k <= 2 * radius; ++k) {
             for (int x = 0; x < w; ++x) {
-                double v = 0.;
-                for (int k = -radius; k <= radius; ++k) {
-                    const int i = (pass == 0) ? (std::min)( (std::max)(x + k, 0), w - 1 ) : x;
-                    const int j = (pass == 1) ? (std::min)( (std::max)(y + k, 0), h - 1 ) : y;
-                    v += kernel[k + radius] * in[static_cast<std::size_t>(j) * w + i];
-                }
-                picture->data[static_cast<std::size_t>(y) * w + x] = static_cast<float>(v / sum);
+                sums[x] += kernel[k] * line[x + k];
             }
         }
+        store(row);
+    }
+    const std::vector<float> in = picture->data;
+    for (int y = 0; y < h; ++y) { // along y
+        for (int k = -radius; k <= radius; ++k) {
+            const float* const row = in.data() + static_cast<std::ptrdiff_t>( (std::min)( (std::max)(y + k, 0), h - 1 ) ) * w;
+            for (int x = 0; x < w; ++x) {
+                sums[x] += kernel[k + radius] * row[x];
+            }
+        }
+        store(picture->data.data() + static_cast<std::ptrdiff_t>(y) * w);
     }
     if (noise > 0.) {
-        Noise deviate(1);
-        for (float& v : picture->data) {
-            v += static_cast<float>( deviate(noise) );
+        // the same for all the pictures, since making it takes longer than the rest
+        static Noise deviate(1);
+        static std::vector<float> deviates;
+        while ( deviates.size() < picture->data.size() ) {
+            deviates.push_back( static_cast<float>( deviate(1.) ) );
+        }
+        for (std::size_t i = 0; i < picture->data.size(); ++i) {
+            picture->data[i] += static_cast<float>(noise) * deviates[i];
         }
     }
+}
+
+// Faster than std::floor() without SSE4.1, and called for each sample
+int
+floorOf(double x)
+{
+    const int i = static_cast<int>(x);
+
+    return i - (i > x);
 }
 
 // The brightness of the chart at a position, in squares
@@ -190,20 +221,26 @@ chartValue(const Scene& s,
     }
     // the corners of a checkerboard are at integers, and the other marks too
     const double x = p.x + s.columns / 2., y = p.y + s.rows / 2.;
-    double fx = x - std::round(x), fy = y - std::round(y);
+    const double fx = x - floorOf(x + 0.5), fy = y - floorOf(y + 0.5);
     if (s.columns > 0 && s.type != Type::eCheckerboard) {
-        // no mark on the sides
-        if ( (std::min)( std::round(x), std::round(y) ) < 1. || std::round(x) > s.columns - 1. || std::round(y) > s.rows - 1. ) {
+        // no mark on the sides, and lines from the first to the last
+        const bool inX = x > 1. - size / 2. && x < s.columns - 1. + size / 2.;
+        const bool inY = y > 1. - size / 2. && y < s.rows - 1. + size / 2.;
+        if (s.type == Type::eLines ? !(inX && inY) :
+            (std::min)(std::round(x), std::round(y)) < 1. || std::round(x) > s.columns - 1. || std::round(y) > s.rows - 1.) {
             return s.inverted ? s.dark : s.light;
         }
     }
     bool dark = false;
     switch (s.type) {
     case Type::eCheckerboard:
-        dark = std::fmod(std::fabs( std::floor(x) + std::floor(y) ), 2.) == 0.;
+        dark = (floorOf(x) + floorOf(y)) % 2 == 0;
         break;
     case Type::eDots:
         dark = fx * fx + fy * fy < size * size;
+        break;
+    case Type::eLines:
+        dark = (std::min)( std::fabs(fx), std::fabs(fy) ) < size / 2.;
         break;
     }
 
@@ -219,29 +256,40 @@ draw(const Scene& s)
     Picture picture = {s.width, s.height, std::vector<float>(static_cast<std::size_t>(s.width) * s.height)};
     constexpr int samples = 4; // along each side of a pixel
 
-    // the undistorted corners of a row of pixels, and of the next one; the map is linear enough within a pixel
+    // at the corners of a row of pixels, and of the next one: where they are in the chart, in squares, and its brightness.
+    // The position is linear enough within a pixel
     std::vector<OfxPointD> below(s.width + 1), above(s.width + 1);
+    std::vector<double> belowValues(s.width + 1), aboveValues(s.width + 1);
     for (int y = 0; y <= s.height; ++y) {
         below.swap(above);
+        belowValues.swap(aboveValues);
         for (int x = 0; x <= s.width; ++x) {
             OfxPointD u;
             lens->undistort(x, y, &u.x, &u.y);
-            above[x] = {(u.x - half) / half, (u.y - s.height / 2.) / half};
+            const OfxPointD c = apply( toChart, {(u.x - half) / half, (u.y - s.height / 2.) / half} );
+            above[x] = {c.x * half / s.spacing, c.y * half / s.spacing};
+            aboveValues[x] = chartValue(s, above[x]);
         }
         for (int x = 0; y > 0 && x < s.width; ++x) {
-            double sum = 0.;
-            for (int j = 0; j < samples; ++j) {
-                for (int i = 0; i < samples; ++i) {
-                    const double fx = (i + 0.5) / samples, fy = (j + 0.5) / samples;
-                    const OfxPointD a = {below[x].x + fx * (below[x + 1].x - below[x].x),
-                                         below[x].y + fx * (below[x + 1].y - below[x].y)};
-                    const OfxPointD b = {above[x].x + fx * (above[x + 1].x - above[x].x),
-                                         above[x].y + fx * (above[x + 1].y - above[x].y)};
-                    const OfxPointD c = apply( toChart, {a.x + fy * (b.x - a.x), a.y + fy * (b.y - a.y)} );
-                    sum += chartValue(s, {c.x * half / s.spacing, c.y * half / s.spacing});
+            const auto sample = [&](double fx, double fy) {
+                const OfxPointD a = {below[x].x + fx * (below[x + 1].x - below[x].x),
+                                     below[x].y + fx * (below[x + 1].y - below[x].y)};
+                const OfxPointD b = {above[x].x + fx * (above[x + 1].x - above[x].x),
+                                     above[x].y + fx * (above[x + 1].y - above[x].y)};
+
+                return chartValue(s, {a.x + fy * (b.x - a.x), a.y + fy * (b.y - a.y)});
+            };
+            // most pixels are of one brightness: where the corners and the center agree
+            double v = belowValues[x];
+            if ( belowValues[x + 1] != v || aboveValues[x] != v || aboveValues[x + 1] != v || sample(0.5, 0.5) != v ) {
+                v = 0.;
+                for (int j = 0; j < samples; ++j) {
+                    for (int i = 0; i < samples; ++i) {
+                        v += sample( (i + 0.5) / samples, (j + 0.5) / samples ) / (samples * samples);
+                    }
                 }
             }
-            double v = sum / (samples * samples) * (1. - s.shade * (x + 0.5) / s.width);
+            v *= 1. - s.shade * (x + 0.5) / s.width;
             for (const auto& c : s.covers) {
                 if (x >= c[0] && y - 1 >= c[1] && x < c[2] && y - 1 < c[3]) {
                     v = 0.35;
@@ -269,7 +317,7 @@ truePoints(const Scene& s)
     const std::unique_ptr<DistortionModel> lens = newModel( s.lens, formatOf(s) );
     const double half = s.width / 2.;
     std::vector<TruePoint> points;
-    // the corners of a checkerboard, and the dots
+    // the corners of a checkerboard, the dots, and the crossings of the lines
     const int nx = s.columns > 0 ? s.columns : 400, ny = s.columns > 0 ? s.rows : 400;
     const double x0 = nx / 2., y0 = ny / 2.;
     const int first = (s.type == Type::eCheckerboard) ? 0 : 1;
@@ -281,22 +329,27 @@ truePoints(const Scene& s)
                 continue;
             }
             const OfxPointD v = apply(s.view, p);
+            if (std::fabs(v.x) > 4. || std::fabs(v.y) > 4.) {
+                continue; // far from what any of these lenses sees, and slow to distort
+            }
             const OfxPointD u = {half + half * v.x, s.height / 2. + half * v.y};
             OfxPointD d;
             lens->distort(u.x, u.y, &d.x, &d.y);
-            if ( !(d.x > 0. && d.y > 0. && d.x < s.width && d.y < s.height) ) {
+            const double inside = (std::min)( (std::min)(d.x, s.width - d.x), (std::min)(d.y, s.height - d.y) );
+            if ( !(inside > 0.) ) {
                 continue;
             }
             const OfxPointD back = undistorted(*lens, d);
             if (std::hypot(back.x - u.x, back.y - u.y) > 0.5) {
                 continue; // beyond what the lens sees
             }
-            // on the sides of a board, what is around it may or may not make a corner
+            // on the sides of a board, what is around it may or may not make a corner or a crossing
             const bool side = s.type != Type::eDots && s.columns > 0 &&
                               ( (std::min)(c, r) == first || c == nx - first || r == ny - first );
             const double margin = (std::max)( 12., (s.type == Type::eDots ? 2. * sizeOf(s) : 0.25) * s.spacing );
-            bool expected = !side && d.x > margin && d.y > margin && d.x < s.width - margin && d.y < s.height - margin;
-            const double away = (std::max)(margin, 0.5 * s.spacing);
+            bool expected = !side && inside > margin;
+            // a crossing is kept only with a whole cell of the grid
+            const double away = (std::max)(margin, (s.type == Type::eLines ? 1. : 0.5) * s.spacing);
             for (const auto& k : s.covers) {
                 expected = expected && !(d.x > k[0] - away && d.y > k[1] - away && d.x < k[2] + away && d.y < k[3] + away);
             }
@@ -325,13 +378,15 @@ compare(const Chart& chart,
     std::set<const TruePoint*> found;
 
     for (const ChartPoint& p : chart.points) {
-        const auto distance = [&p](const TruePoint& t) {
-            return std::hypot(t.position.x - p.position.x, t.position.y - p.position.y);
+        const auto squaredDistance = [&p](const TruePoint& t) {
+            const double dx = t.position.x - p.position.x, dy = t.position.y - p.position.y;
+
+            return dx * dx + dy * dy;
         };
         const TruePoint& nearest = *std::min_element( truth.begin(), truth.end(), [&](const TruePoint& a, const TruePoint& b) {
-            return distance(a) < distance(b);
+            return squaredDistance(a) < squaredDistance(b);
         } );
-        result.errors.push_back( distance(nearest) );
+        result.errors.push_back( std::sqrt( squaredDistance(nearest) ) );
         places[{p.column, p.row}] = &nearest;
         found.insert(&nearest);
     }
@@ -445,7 +500,7 @@ struct TypeName
     Type type;
     const char* name;
 };
-const TypeName kTypes[] = {{Type::eCheckerboard, "checkerboard"}, {Type::eDots, "dots"}};
+const TypeName kTypes[] = {{Type::eCheckerboard, "checkerboard"}, {Type::eDots, "dots"}, {Type::eLines, "lines"}};
 
 // The same scenes with each type of chart. The center of a dot isn't quite the center of its image, which a lens or a
 // perspective bends, so its error grows with them
@@ -456,29 +511,29 @@ testScenes()
     {
         const char* name;
         std::function<void(Scene*)> change;
-        Bounds bounds[2]; // by type
+        Bounds bounds[3]; // by type
     } cases[] = {
         {"plain", [](Scene*) {},
-         {{0.04, 0.2, 0.01}, {0.07, 0.15, 0.03}}},
+         {{0.04, 0.2, 0.01}, {0.07, 0.15, 0.03}, {0.05, 0.25, 0.025}}},
         {"blurred by 2 px, noise of 0.05", [](Scene* s) { s->blur = 2.; s->noise = 0.05; },
-         {{0.09, 0.3, 0.03}, {0.08, 0.25, 0.04}}},
+         {{0.09, 0.3, 0.03}, {0.08, 0.25, 0.04}, {0.13, 0.5, 0.04}}},
         {"tilted, lens off center", [](Scene* s) { s->view = kTilted; s->lens = kOffCenter; },
-         {{0.03, 0.15, 0.01}, {0.11, 0.2, 0.04}}},
+         {{0.03, 0.15, 0.01}, {0.11, 0.2, 0.04}, {0.05, 0.35, 0.03}}},
         {"strong barrel", [](Scene* s) { s->lens = {-0.35, 0.05, 0., 0.}; },
-         {{0.03, 0.2, 0.02}, {0.13, 0.25, 0.12}}},
+         {{0.03, 0.2, 0.02}, {0.13, 0.25, 0.12}, {0.06, 0.6, 0.06}}},
         {"pincushion", [](Scene* s) { s->lens = {0.1, 0.03, 0., 0.}; },
-         {{0.04, 0.25, 0.015}, {0.13, 0.7, 0.15}}},
+         {{0.04, 0.25, 0.015}, {0.13, 0.7, 0.15}, {0.07, 0.4, 0.05}}},
         {"inverted, darker to the right by 70 percent", [](Scene* s) { s->inverted = true; s->shade = 0.7; },
-         {{0.05, 0.25, 0.015}, {0.15, 0.35, 0.04}}},
+         {{0.05, 0.25, 0.015}, {0.15, 0.35, 0.04}, {0.1, 0.5, 0.03}}},
         {"partly covered", [](Scene* s) { s->covers = {{{700., 300., 1100., 700.}}, {{100., 900., 1000., 940.}}}; },
-         {{0.04, 0.2, 0.015}, {0.07, 1., 0.05}}},
+         {{0.04, 0.2, 0.015}, {0.07, 1., 0.05}, {0.05, 1., 0.05}}},
         {"squeezed by 2", [](Scene* s) { s->view = {0.5, 0., 0., 0., 1., 0., 0., 0., 1.}; },
-         {{0.04, 0.2, 0.015}, {0.06, 0.25, 0.02}}},
+         {{0.04, 0.2, 0.015}, {0.06, 0.25, 0.02}, {0.08, 0.5, 0.03}}},
         {"neighbors at 20 px", [](Scene* s) { s->width = 960; s->height = 540; s->spacing = 20.; },
-         {{0.05, 0.3, 0.02}, {0.03, 0.15, 0.01}}},
+         {{0.05, 0.3, 0.02}, {0.03, 0.15, 0.01}, {0.15, 0.6, 0.02}}},
     };
 
-    for (std::size_t t = 0; t < 2; ++t) {
+    for (std::size_t t = 0; t < 3; ++t) {
         for (const auto& c : cases) {
             Scene s;
             s.type = kTypes[t].type;
@@ -573,7 +628,7 @@ testRandomScenes()
             s.width = 960;
             s.height = 540;
             s.spacing = random(30., 80.);
-            s.size = random(0.15, 0.35);
+            s.size = (t.type == Type::eDots) ? random(0.15, 0.35) : random(0.05, 0.12);
             s.lens = {random(-0.35, 0.1), 0.03, random(-0.06, 0.06), random(-0.06, 0.06)};
             const double angle = random(-OFXS_PI, OFXS_PI), scale = random(0.8, 1.2);
             s.view = {scale * std::cos(angle), -scale * std::sin(angle), random(-0.2, 0.2),
@@ -624,6 +679,11 @@ void
 testNoChart()
 {
     constexpr int w = 960, h = 540;
+    std::array<std::array<double, 3>, 14> lines; // the direction of the normal, and the distance to the center
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const double n = static_cast<double>(i);
+        lines[i] = { std::cos(2.4 * n), std::sin(2.4 * n), 250. * std::sin(7.1 * n) };
+    }
     const struct
     {
         const char* name;
@@ -641,11 +701,10 @@ testNoChart()
              s.clutter = true;
              return chartValue(s, {x / 40. + 1., y / 40.});
          }, 0.01},
-        {"random lines", [](double x, double y) {
+        {"random lines", [&lines](double x, double y) {
              double v = 0.5;
-             for (int i = 0; i < 14; ++i) {
-                 const double a = 2.4 * i, d = 250. * std::sin(7.1 * i);
-                 v += ( (x - w / 2.) * std::cos(a) + (y - h / 2.) * std::sin(a) > d ) ? 0.07 : -0.07;
+             for (const auto& l : lines) {
+                 v += ( (x - w / 2.) * l[0] + (y - h / 2.) * l[1] > l[2] ) ? 0.07 : -0.07;
              }
              return v;
          }, 0.01},
@@ -756,6 +815,52 @@ testRobustness()
         }
     }
 }
+// A cancel is asked for in every step, and obeyed at once. Many dots that are linked but make no grid don't take long
+void
+testAborted()
+{
+    for (const TypeName& t : kTypes) {
+        const std::string name = t.name;
+        Scene s;
+        s.type = t.type;
+        s.width = 640;
+        s.height = 360;
+        s.spacing = 40.;
+        const Picture picture = draw(s);
+        int calls = 0;
+        int last = std::numeric_limits<int>::max(); // the call that cancels
+        const std::function<bool()> aborted = [&]() { return ++calls >= last; };
+        const std::optional<Chart> chart = detect(picture.view(), optionsOf(t.type), aborted);
+        check(sameChart( chart, detect( picture.view(), optionsOf(t.type) ) ), name + ": the same when not canceled");
+        const int all = calls;
+        check(all > 100, name + ": asks often");
+        for (int part = 0; part <= 8; ++part) {
+            last = 1 + part * (all - 1) / 8;
+            calls = 0;
+            check(!detect(picture.view(), optionsOf(t.type), aborted), name + ": canceled");
+            check(calls == last, name + ": canceled at once");
+        }
+    }
+
+    // dots 14 pixels apart, each moved by up to a quarter of that
+    constexpr int w = 1920, h = 1080, step = 14;
+    Picture picture = {w, h, std::vector<float>(static_cast<std::size_t>(w) * h)};
+    std::mt19937 engine(1);
+    for (int y = step / 2; y < h - step; y += step) {
+        for (int x = step / 2; x < w - step; x += step) {
+            const int cx = x + static_cast<int>(engine() % 8) - 3, cy = y + static_cast<int>(engine() % 8) - 3;
+            for (int j = -3; j <= 3; ++j) {
+                for (int i = -3; i <= 3; ++i) {
+                    picture.data[static_cast<std::size_t>(cy + j) * w + cx + i] = (i * i + j * j < 12) ? 1.f : 0.f;
+                }
+            }
+        }
+    }
+    int calls = 0;
+    detect( picture.view(), optionsOf(Type::eDots), [&calls]() { ++calls; return false; } );
+    print("irregular dots: questions", calls);
+    check(calls < 6000, "irregular dots: the work stays in proportion to their number");
+}
 } // namespace
 
 int
@@ -769,6 +874,7 @@ main(int argc,
     testRandomScenes();
     testNoChart();
     testRobustness();
+    testAborted();
 
     return SxCheck::summary("functional_lensdistortion_chart");
 }

@@ -18,8 +18,8 @@
  * ***** END LICENSE BLOCK ***** */
 
 /*
- * The chart detector of LensDistortion's analysis: finds a filmed checkerboard or dot chart, and gives its rows,
- * columns and diagonals, which are straight in the scene, as lines for the solver (LensSolve.h). No host call
+ * The chart detector of LensDistortion's analysis: finds a filmed checkerboard, dot chart or line grid, and gives its
+ * rows, columns and diagonals, which are straight in the scene, as lines for the solver (LensSolve.h). No host call
  * (tests/lensdistortion/functional).
  */
 
@@ -27,6 +27,7 @@
 #define openfx_misc_Distortion_LensChart_h
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -48,6 +49,7 @@ enum class Type
 {
     eCheckerboard, // the points are the corners where four squares meet
     eDots, // their centers; dark on light or light on dark
+    eLines, // where two thin lines cross; dark on light or light on dark
 };
 
 struct Options
@@ -74,8 +76,10 @@ struct Chart
     std::vector<std::vector<OfxPointD>> lines;
 };
 
-// Nothing if the image shows no chart of the given type: at least 12 points, over 3 rows and 3 columns
-std::optional<Chart> detect(const ImageView& image, const Options& options);
+// Nothing if the image shows no chart of the given type: at least 12 points, over 3 rows and 3 columns. The best image is
+// the luminance, or for a linear image its square root, so that highlights don't dominate. A NaN or infinite pixel is
+// taken as 0. aborted is called many times a second, in every step: when it returns true, detect() gives nothing, at once
+std::optional<Chart> detect(const ImageView& image, const Options& options, const std::function<bool()>& aborted = {});
 } // namespace LensChart
 
 #endif // openfx_misc_Distortion_LensChart_h
