@@ -19,8 +19,9 @@
 
 /*
  * LensDistortion's analysis: its parameters, its buttons and its viewer overlay. The user draws lines over things that
- * are straight in the scene, or Detect and Find Lines find them in the image, and Solve finds the coefficients that
- * straighten them (Distortion.md, "Analysis"). The renders don't use it: they read the coefficients.
+ * are straight in the scene, and Snap to Edge moves their points to the edges, or Detect and Find Lines find them in the
+ * image. Solve finds the coefficients that straighten them (Distortion.md, "Analysis"). The renders don't use it: they
+ * read the coefficients.
  */
 
 #ifndef openfx_misc_Distortion_LensAnalysis_h
@@ -60,7 +61,7 @@ public:
     // Whether the output is the corrected image
     virtual bool isLensUndistorted(double time) const = 0;
 
-    // The clip that Detect and Find Lines read: null if it isn't connected
+    // The clip that Detect, Find Lines and Snap to Edge read: null if it isn't connected
     virtual OFX::Clip* getLensSource() const = 0;
 };
 
@@ -148,6 +149,7 @@ private:
     void linesReplaced();
     void detect(double time, const OfxPointD& renderScale);
     void findLines(double time, const OfxPointD& renderScale);
+    void snapToEdge(double time, const OfxPointD& renderScale);
     void reject(double time);
     void reset();
 
@@ -164,6 +166,7 @@ private:
     OFX::IntParam* _frameStep;
     OFX::PushButtonParam* _detect;
     OFX::PushButtonParam* _findLines;
+    OFX::PushButtonParam* _snap;
     OFX::BooleanParam* _solveCenter;
     OFX::PushButtonParam* _solve;
     OFX::PushButtonParam* _reject;

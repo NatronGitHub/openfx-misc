@@ -305,16 +305,16 @@ footprint at those points.
 ## Analysis
 
 The models above need coefficients. The analysis finds them, for the chosen Model, from lines: polylines over things that
-are straight in the scene, in the original image. [LensDistortion's lens analysis: specification](LensAnalysis.md) describes its parameters, its
-viewer tools, how it finds lines in the image, and what is planned.
+are straight in the scene, in the original image. [LensDistortion's lens analysis: specification](LensAnalysis.md)
+describes its parameters, its viewer tools, and how it finds lines and edges in the image.
 
 In the viewer, the user picks the Add Line tool of the Analysis page, clicks three points or more along each straight
-thing (the edge of a wall, a row of windows, a kerb), and ends each line with Enter. Lines near the edges of
-the image, in several directions, say the most, because the distortion is largest there and because a line through the
-center of the distortion stays straight whatever the lens. When the lens and its focus don't change during the shot,
-lines may be drawn on several frames, which all count. Solve then sets the coefficients of the model, and its center
-unless Solve Center is off, and removes their animation. For the default model, these are K1, K2, Center and, with an
-anamorphic lens, Asymmetric.
+thing (the edge of a wall, a row of windows, a kerb), and ends each line with Enter. Snap to Edge can then move the
+points of the lines that follow an edge onto it. Lines near the edges of the image, in several directions, say the most,
+because the distortion is largest there and because a line through the center of the distortion stays straight whatever
+the lens. When the lens and its focus don't change during the shot, lines may be drawn on several frames, which all
+count. Solve then sets the coefficients of the model, and its center unless Solve Center is off, and removes their
+animation. For the default model, these are K1, K2, Center and, with an anamorphic lens, Asymmetric.
 
 Once solved, each line is green if its error is within Threshold, and red above it. The error is the root mean square
 distance of the points to a straight line, in pixels of the source, and it is shown next to the pen over a line. A red
@@ -342,7 +342,7 @@ overlay draws each point where the correction puts it, and takes a click back th
 lines stay on the things that they follow, and look straighter as the coefficients get better. When Direction is
 Distort, the viewer is taken to show the original image, and the points are drawn where they are stored. The points are
 kept in canonical coordinates, at full resolution, so a proxy render doesn't change them, and the solver gets them in
-pixels of the source, with $x$ divided by the pixel aspect ratio ([`toPixels`](LensAnalysis.cpp#L331-L346)). The lines
+pixels of the source, with $x$ divided by the pixel aspect ratio ([`toPixels`](LensAnalysis.cpp#L338-L353)). The lines
 are in a hidden text parameter of the node ([`LensLines.h`](LensLines.h)), which is saved with the project. Each action
 in the viewer sets it once, so it is one undo step, and none of them makes the host render again.
 
@@ -352,7 +352,7 @@ rows, the columns and the diagonals of the chart ([`LensChart::detect`](LensChar
 pressed after it. Find Lines is for an ordinary shot with long straight edges, such as buildings or a room. It detects
 the edges ([`EdgeDetector::detect`](EdgeDetector.cpp#L452-L470)), but for those of black bars, cuts them into straight
 segments, solves, and starts again with the coefficients found, since a segment is easier to recognise on a corrected
-image ([`LensFindLines::find`](LensFindLines.cpp#L575-L581)). Both read the current frame, or every N frames from it.
+image ([`LensFindLines::find`](LensFindLines.cpp#L673-L679)). Both read the current frame, or every N frames from it.
 The lines that they make replace those that they made before on these frames, and the lines drawn by hand stay and count
 in Solve too. Both read the values of a byte image as they are, and the square root of those of a float image, which is
 usually linear, so that the bright parts don't hide the others.

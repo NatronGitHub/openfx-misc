@@ -863,8 +863,8 @@ endif()
 # _solve, _models, _overlay_geometry, _chart, _edges and _findlines: the text of its lines, its solver, the lens models that
 # it solves, the geometry of its viewer overlay, its chart detector, its edge detector and its line finder, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
 # those of GridWarp above. _hostdemo (OFX_BUILD_HOSTDEMO): hostdemo_solve.py presses Solve on lines read in a render of a
-# known lens, for each model. _detect (OFX_BUILD_HOSTDEMO): hostdemo_detect.py presses Detect and Find Lines on images
-# distorted by a known lens.
+# known lens, for each model. _detect (OFX_BUILD_HOSTDEMO): hostdemo_detect.py presses Detect, Find Lines and Snap to
+# Edge on images distorted by a known lens.
 ########################################################################
 if(BUILD_TESTING AND BUILD_MISC)
   add_executable(functional_lensdistortion_lines tests/lensdistortion/functional/lines.cpp Distortion/LensLines.cpp)

@@ -19,8 +19,9 @@
 
 /*
  * Finds the lines of an ordinary shot for LensDistortion's analysis, from its edges: alternates between cutting the
- * undistorted edges into straight segments, and solving the lens on them (LensAnalysis.md, "Finding the lines"). No
- * host call (tests/lensdistortion/functional).
+ * undistorted edges into straight segments, and solving the lens on them (LensAnalysis.md, "Finding the lines"). Moves the
+ * points of a line drawn by hand to these edges (LensAnalysis.md, "Snapping points to edges"). No host call
+ * (tests/lensdistortion/functional).
  */
 
 #ifndef openfx_misc_Distortion_LensFindLines_h
@@ -77,6 +78,18 @@ std::vector<EdgeDetector::Curve> findEdges(const ImageView& image, double sensit
 // Keeps the edges that find() can use, those that are long enough for the format, and of these the longest ones, up to
 // about maxPoints points
 void keepLongEdges(const OfxRectD& format, std::size_t maxPoints, std::vector<EdgeDetector::Curve>* edges);
+
+// What snapLine() did
+struct Snap
+{
+    int moved; // the number of points that are now on an edge
+    bool isLeft; // whether the points were put back, since the line would have been less smooth
+};
+
+// Moves the points of a line to an edge along it, across the line and at most 5 pixels away, all to the same side of what
+// has two, and leaves those without one. The points and the edges are in pixels (LensAnalysis.md, "Snapping points to
+// edges")
+Snap snapLine(const std::vector<EdgeDetector::Curve>& edges, LensSolve::Polyline* points);
 
 // edges: those of each image, in the pixels of problem.format. Starts from the coefficients of problem, then from the
 // defaults if that finds nothing, and gives the same result for the same input. aborted is called for each edge and each

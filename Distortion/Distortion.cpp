@@ -147,7 +147,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 5
 #define kPluginLensDistortionDescriptionAnalysis \
     "\n\n" \
-    "The Analysis page finds the distortion of a lens from straight things in the image. Choose the Add Line tool, click three points or more along each of several things that are straight in the scene, such as the edges of a building, near the edges of the image too, and press Solve: it finds the coefficients of the chosen Model, such as K1, K2 and Center. The lines are drawn on the original image, or on the corrected one when Direction is Undistort. Find Lines finds such lines by itself on a shot with long straight edges, and Detect makes them from a filmed chart."
+    "The Analysis page finds the distortion of a lens from straight things in the image. Choose the Add Line tool, click three points or more along each of several things that are straight in the scene, such as the edges of a building, near the edges of the image too, and press Solve: it finds the coefficients of the chosen Model, such as K1, K2 and Center. The lines are drawn on the original image, or on the corrected one when Direction is Undistort. Find Lines finds such lines by itself on a shot with long straight edges, and Detect makes them from a filmed chart. Snap to Edge moves the points of drawn lines to the nearest edge."
 
 #define kPluginLensDistortionIdentifier "net.sf.openfx.LensDistortion"
 
@@ -3237,7 +3237,7 @@ private:
     {
         MultiPlaneEffect::changedClip(args, clipName);
         if (_analysis) {
-            _analysis->updateEnabled(); // Detect and Find Lines need a Source
+            _analysis->updateEnabled(); // Detect, Find Lines and Snap to Edge need a Source
         }
     }
 

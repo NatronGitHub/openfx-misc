@@ -25,7 +25,9 @@
 #ifndef openfx_misc_Distortion_EdgeDetector_h
 #define openfx_misc_Distortion_EdgeDetector_h
 
+#include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "ImageView.h"
@@ -59,6 +61,13 @@ struct Curve
 // The curves are in no particular order. A NaN or infinite pixel has no edge near it, up to 4 sigma + 3 pixels away.
 // aborted is called every few rows: when it returns true, as it must from then on, detect() gives nothing, soon after
 std::vector<Curve> detect(const ImageView& image, const Options& options, const std::function<bool()>& aborted = {});
+
+// The places nearest to a point where the curves cross the normal through it, at most maxDistance away: where to move a
+// point of a line to snap it to an edge. The normal is that of the line, of any length. The first place is on an edge
+// whose bright side is the one that the normal points to, and the second on one whose bright side is the other: the two
+// sides of something thin. Curves that cross the normal at less than 45 degrees are ignored, since they don't follow the
+// line
+std::array<std::optional<Point>, 2> nearestOnNormal(const std::vector<Curve>& curves, const Point& point, const Point& normal, double maxDistance);
 } // namespace EdgeDetector
 
 #endif // openfx_misc_Distortion_EdgeDetector_h

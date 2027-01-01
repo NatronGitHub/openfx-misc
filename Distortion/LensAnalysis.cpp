@@ -98,7 +98,7 @@ using LensLinesOverlay::View;
 #define kParamAnalysisSpacingSliderMax 200.
 
 #define kParamAnalysisSensitivity "analysisSensitivity"
-#define kParamAnalysisSensitivityLabel "Sensitivity", "How faint the points of the chart may be for Detect, and the edges for Find Lines: higher finds more of them in a dark or a soft image, and lower is faster where there is a lot of detail."
+#define kParamAnalysisSensitivityLabel "Sensitivity", "How faint the points of the chart may be for Detect, and the edges for Find Lines and Snap to Edge: higher finds more of them in a dark or a soft image, and lower is faster where there is a lot of detail."
 #define kParamAnalysisSensitivityDefault 0.5
 
 #define kParamAnalysisFrames "analysisFrames"
@@ -116,6 +116,9 @@ using LensLinesOverlay::View;
 
 #define kParamAnalysisFindLines "analysisFindLines"
 #define kParamAnalysisFindLinesLabel "Find Lines", "Find the long straight edges of an ordinary shot, such as those of buildings or of a room, and solve. It makes lines of the longest ones, which replace those that Detect or Find Lines made on the same frames, even those that were edited since, and solves them with all the other lines. Look at the result: a long edge that is curved in the scene bends it. Press Reject with a low Threshold, or delete its line, then press Solve."
+
+#define kParamAnalysisSnap "analysisSnap"
+#define kParamAnalysisSnapLabel "Snap to Edge", "Move the points of the lines drawn by hand to the nearest edge of the image, across their line, by 5 pixels of the source at most. It moves those of the lines with a selected point, or of all the lines of the current frame if nothing is selected. All the points of a line go to the same side of something thin. An edge must have its bright side on the same side all along: the points on its other parts stay. A point without a clear edge stays too, and so does a line of four points or more that its edges would make less smooth. Then press Solve. Use it on lines along an edge, such as the side of a wall, not on those that join separate things, such as the corners of windows."
 
 #define kParamAnalysisSolveCenter "analysisSolveCenter"
 #define kParamAnalysisSolveCenterLabel "Solve Center", "Solve finds the center of the distortion too: Center, the lens center offset of the 3DE models, or d and e of PanoTools. When off, it keeps its value: use it when the lines cover a small part of the image. The Radial Standard model has U and V instead, which are always solved."
@@ -138,13 +141,15 @@ using LensLinesOverlay::View;
 #define kParamAnalysisErrorLabel "Solve Error", "The RMS distance of the points to their straight lines after the last Solve or Find Lines, in pixels of the source. If Solve finds no valid correction, it is that of the current coefficients, without the lines that they fold."
 
 #define kParamAnalysisResult "analysisResult"
-#define kParamAnalysisResultLabel "Result", "What the last of Solve, Detect and Find Lines did, with the Model and the Lens that were chosen then. After a change of these, the lines take the colours of the new ones: press Solve again. Other values than an uncertain one make the lines as straight: to find it, draw lines where there are none."
+#define kParamAnalysisResultLabel "Result", "What the last of Solve, Detect, Find Lines and Snap to Edge did, with the Model and the Lens that were chosen then. After a change of these, the lines take the colours of the new ones: press Solve again. Other values than an uncertain one make the lines as straight: to find it, draw lines where there are none."
 
 #define kParamAnalysisLines "analysisLines"
 #define kParamAnalysisLinesLabel "Lines", "The lines of the analysis."
 
 #define kResultLinesChanged "Lines changed since the last solve."
-#define kResultDetected "Detected " // the start of Result after Detect, which doesn't solve
+// the start of Result after the buttons that change the lines and don't solve
+#define kResultDetected "Detected "
+#define kResultMoved "Moved "
 
 // the frames that Detect and Find Lines read
 enum FramesEnum
@@ -211,6 +216,7 @@ LensAnalysis::LensAnalysis(ImageEffect& effect,
     , _frameStep( effect.fetchIntParam(kParamAnalysisFrameStep) )
     , _detect( effect.fetchPushButtonParam(kParamAnalysisDetect) )
     , _findLines( effect.fetchPushButtonParam(kParamAnalysisFindLines) )
+    , _snap( effect.fetchPushButtonParam(kParamAnalysisSnap) )
     , _solveCenter( effect.fetchBooleanParam(kParamAnalysisSolveCenter) )
     , _solve( effect.fetchPushButtonParam(kParamAnalysisSolve) )
     , _reject( effect.fetchPushButtonParam(kParamAnalysisReject) )
@@ -237,8 +243,9 @@ bool
 LensAnalysis::isSolved() const
 {
     const std::string result = _result->getValue();
+    const bool isOfLines = (result.rfind(kResultDetected, 0) == 0) || (result.rfind(kResultMoved, 0) == 0);
 
-    return !result.empty() && ( (result.rfind(kResultDetected, 0) != 0) || (result.find(kResultLinesChanged) != std::string::npos) );
+    return !result.empty() && ( !isOfLines || (result.find(kResultLinesChanged) != std::string::npos) );
 }
 
 // Reads the lines again if their text has changed: by setLines(), by the host's undo, by a script. The selection and the
@@ -463,6 +470,7 @@ LensAnalysis::updateEnabled()
     const bool hasSource = (_plugin.getLensSource() != nullptr);
     _detect->setEnabled(hasSource);
     _findLines->setEnabled(hasSource);
+    _snap->setEnabled( hasSource && std::any_of(_lines.begin(), _lines.end(), [](const Line& line) { return !line.detected; }) );
     _frameStep->setEnabled(_frames->getValue() == eFramesStep);
     _solveCenter->setEnabled( LensModels::solved(model, true).size() > LensModels::solved(model, false).size() );
 }
@@ -755,7 +763,7 @@ private:
 };
 } // namespace
 
-// Why Detect and Find Lines can't read the image, or nothing
+// Why Detect, Find Lines and Snap to Edge can't read the image, or nothing
 std::string
 LensAnalysis::getProblemWithSource() const
 {
@@ -898,12 +906,10 @@ LensAnalysis::detect(double time,
     linesReplaced();
 }
 
-// The long edges of an image, in pixels of the source at a render scale of 1
+// The edges of an image, in pixels of the source at a render scale of 1
 static std::vector<EdgeDetector::Curve>
 findEdges(const LensSource::Luminance& image,
           double sensitivity,
-          const OfxRectD& format,
-          std::size_t maxPoints,
           const std::function<bool()>& aborted)
 {
     std::vector<EdgeDetector::Curve> curves = LensFindLines::findEdges({image.pixels.data(), image.width, image.height, image.width}, sensitivity, aborted);
@@ -913,7 +919,6 @@ findEdges(const LensSource::Luminance& image,
             p = {q.x, q.y};
         }
     }
-    LensFindLines::keepLongEdges(format, maxPoints, &curves);
 
     return curves;
 }
@@ -952,12 +957,13 @@ LensAnalysis::findLines(double time,
             }
             const std::optional<LensSource::Luminance> image = LensSource::fetch(source, frame, renderScale, solving.problem.format);
             hasImage = hasImage || image;
-            edges.push_back( image ? findEdges( *image, _sensitivity->getValue(), solving.problem.format, kMaxEdgePoints / frames.size(), [&] {
+            edges.push_back( image ? findEdges( *image, _sensitivity->getValue(), [&] {
                                           isCancelled = isCancelled || progress.isCancelled(done);
 
                                           return isCancelled;
                                       } )
                              : std::vector<EdgeDetector::Curve>() );
+            LensFindLines::keepLongEdges( solving.problem.format, kMaxEdgePoints / frames.size(), &edges.back() );
             if (isCancelled) {
                 return;
             }
@@ -1014,6 +1020,90 @@ LensAnalysis::findLines(double time,
                                          describeFrames(static_cast<int>( framesFound.size() ), frames.size() ) + '.' } );
     }
     linesReplaced();
+}
+
+void
+LensAnalysis::snapToEdge(double time,
+                         const OfxPointD& renderScale)
+{
+    const auto fail = [this](const std::string& why) {
+        _effect.sendMessage(Message::eMessageError, "", "Snap to Edge: " + why);
+    };
+    const std::string unreadable = getProblemWithText();
+    if ( !unreadable.empty() ) {
+        return fail(unreadable);
+    }
+    const std::string noImage = getProblemWithSource();
+    if ( !noImage.empty() ) {
+        return fail(noImage);
+    }
+    Lines lines = getLines();
+    const Selection& selected = selection(time);
+    const bool all = LensLinesOverlay::isEmpty(selected);
+    std::vector<std::size_t> snapped; // the lines whose points move
+    int count = 0;
+    for (std::size_t l = 0; l < lines.size(); ++l) {
+        const bool isChosen = all ? LensLinesOverlay::isOnFrame(lines[l].time, time) : ( std::find(selected[l].begin(), selected[l].end(), true) != selected[l].end() );
+        if (isChosen && !lines[l].detected) {
+            snapped.push_back(l);
+            count += static_cast<int>( lines[l].points.size() );
+        }
+    }
+    if ( snapped.empty() ) {
+        return fail(all ? "no line drawn by hand on this frame." : "the selected lines come from the image already. Select lines drawn by hand, or nothing.");
+    }
+    double par;
+    const OfxRectD format = _plugin.getLensFormat(time, &par);
+    std::optional<LensSource::Luminance> image;
+    std::vector<EdgeDetector::Curve> edges;
+    {
+        Progress progress(_effect, "Looking for edges...");
+        bool isCancelled = progress.isCancelled(0.);
+        if (isCancelled) {
+            return;
+        }
+        image = LensSource::fetch( *_plugin.getLensSource(), time, renderScale, format );
+        if (image) {
+            edges = findEdges( *image, _sensitivity->getValue(), [&] {
+                isCancelled = isCancelled || progress.isCancelled(0.);
+
+                return isCancelled;
+            } );
+        }
+        if (isCancelled) {
+            return;
+        }
+    }
+    if (!image) {
+        return fail("the source has no image here.");
+    }
+    int moved = 0;
+    int left = 0; // the lines that the edges would make less smooth
+    for (std::size_t l : snapped) {
+        LensSolve::Polyline points = toPixels({lines[l]}, par).front();
+        const LensFindLines::Snap snap = LensFindLines::snapLine(edges, &points);
+        moved += snap.moved;
+        left += snap.isLeft;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            lines[l].points[i] = {points[i].x * par, points[i].y};
+        }
+    }
+    if ( (moved == 0) && (left > 0) ) {
+        return fail("the edges near the points don't follow the lines. Move the points by hand.");
+    }
+    if (moved == 0) {
+        return fail("no clear edge near the points. Try a higher Sensitivity, or move them by hand.");
+    }
+    std::vector<std::string> sentences = { kResultMoved + std::to_string(moved) + " of " + counted(count, "point") + " to an edge." };
+    if (left > 0) {
+        sentences.push_back( counted(left, "line") + ( (left == 1) ? " stays as it was: the edges near it don't follow it." : " stay as they were: the edges near them don't follow them." ) );
+    }
+    if ( isSolved() ) {
+        sentences.push_back(kResultLinesChanged);
+    }
+    EditBlock eb(_effect, "Snap to edge", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+    _linesText->setValue( LensLines::format(lines) );
+    _result->setValue( joined(sentences) );
 }
 
 void
@@ -1102,6 +1192,8 @@ LensAnalysis::changedParam(const InstanceChangedArgs &args,
         detect(args.time, args.renderScale);
     } else if (paramName == kParamAnalysisFindLines) {
         findLines(args.time, args.renderScale);
+    } else if (paramName == kParamAnalysisSnap) {
+        snapToEdge(args.time, args.renderScale);
     } else if (paramName == kParamAnalysisReject) {
         reject(args.time);
     } else if (paramName == kParamAnalysisReset) {
@@ -2007,6 +2099,7 @@ LensAnalysis::describeInContext(ImageEffectDescriptor &desc)
     }
     defineButton(desc, page, kParamAnalysisDetect, kParamAnalysisDetectLabel);
     defineButton(desc, page, kParamAnalysisFindLines, kParamAnalysisFindLinesLabel);
+    defineButton(desc, page, kParamAnalysisSnap, kParamAnalysisSnapLabel);
     defineBoolean(desc, page, kParamAnalysisSolveCenter, kParamAnalysisSolveCenterLabel);
     defineButton(desc, page, kParamAnalysisSolve, kParamAnalysisSolveLabel);
     defineButton(desc, page, kParamAnalysisReject, kParamAnalysisRejectLabel);

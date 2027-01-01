@@ -391,6 +391,15 @@ Frames**, Detect reads them from the current frame to the end of the clip. Then 
 
 The lines drawn by hand are kept, and count in the solution with the others.
 
+A third button, **Snap to Edge**, doesn't make lines, but moves the points that you have clicked to
+the nearest edge, across their line and by 5 pixels at most. It is for lines along a real edge, such
+as the side of a wall or a door frame: draw them, press **Snap to Edge**, then **Solve**. To move
+only some lines, select a point of each first. It brings nothing to lines like ours, which join the
+corners of separate windows: the nearest edge is often that of a brick or of the other side of the
+frame. It leaves the lines that would get less smooth, here three of the six, and **Result** says
+so. It moves 11 of the 37 points, Solve Error goes from 0.46 to 0.40 pixel, and the correction
+isn't better. Undo takes the points back.
+
 ### Choosing a model
 
 The *model* is the formula that says how the lens moves the points. The first **Model** of the list,

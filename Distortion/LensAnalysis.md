@@ -5,7 +5,7 @@
 The Analysis tab of LensDistortion finds the coefficients of a lens from the image itself. The user draws a few lines
 over things that are straight in the scene and presses Solve, and the plug-in finds the coefficients that make these
 lines straight. Two other buttons read the image and make the lines themselves: Detect, from a filmed chart, and Find
-Lines, from the straight edges of an ordinary shot. A planned addition will move drawn points onto the nearest edge.
+Lines, from the straight edges of an ordinary shot. A third one, Snap to Edge, moves drawn points onto the nearest edge.
 
 ## Summary
 
@@ -41,19 +41,6 @@ Section 6 gives the storage of the lines and what is asked of the host. The next
 section 7 detects a chart, section 8 snaps points to edges, and section 9 finds the lines of an ordinary shot. They come
 after the solver because they only produce lines for it. Section 10 gives the tests with their expected numbers, and
 section 11 the known limits.
-
-Not everything here exists yet:
-
-| Part | Sections | State |
-|---|---|---|
-| Drawing lines, Solve, Reject, Reset, several frames | 1 to 4, 6 | implemented |
-| Solve, for all the models of the Model list | 5 | implemented |
-| Detect, for a filmed chart | 7 | implemented |
-| Snap to Edge | 8 | to come |
-| Find Lines | 9 | implemented |
-
-Section 8 describes a behaviour that the plug-in doesn't have yet. Its two distances are starting values, marked with †,
-which must be confirmed on photographs.
 
 A few words are used throughout. A *line* is a polyline of *points* that should be straight. *Distorted* positions are
 those of the original image, *undistorted* ones those of the corrected image. The format is $W \times H$ pixels, $M$ is
@@ -113,8 +100,8 @@ flowchart LR
     G -- no --> I["Undistort, Distort or STMap"]
 ```
 
-Detect and Find Lines read the image. They lead to the same list of lines as the drawing, so everything to the right of
-it is common. Find Lines also solves, which the diagram leaves out.
+Detect, Find Lines and Snap to Edge read the image. They lead to the same list of lines as the drawing, so everything to
+the right of it is common. Find Lines also solves, which the diagram leaves out.
 
 ## 2. Parameters
 
@@ -130,14 +117,14 @@ through the coefficients that Solve, Find Lines and Reset write.
 | Show Lines (`analysisShow`) | boolean, on | | Off: nothing is drawn, and the pen and the keys are left to the host |
 | Clear Frame (`analysisClearFrame`) | button | | Deletes the lines of the current frame |
 | Clear All (`analysisClearAll`) | button | | Deletes all the lines, also those that can't be read |
-| Chart, Spacing, Sensitivity, Frames, N, Detect, Find Lines | | | Lines from the image (section 7.1) |
+| Chart, Spacing, Sensitivity, Frames, N, Detect, Find Lines, Snap to Edge | | | Lines and points from the image (section 7.1) |
 | Solve Center (`analysisSolveCenter`) | boolean, on | | Off: the center of the distortion keeps its value. Disabled for a model without a center to solve |
 | Solve (`analysisSolve`) | button | | Fits the coefficients (sections 4 and 5) |
 | Reject (`analysisReject`) | button | | Deletes the lines whose error is above Threshold, on all the frames |
 | Threshold (`analysisThreshold`) | double, 10 | 0 and up, slider 0 to 20 | The largest error of a good line, in pixels of the source |
 | Reset (`analysisReset`) | button | | Sets the coefficients that Solve finds to their defaults and clears the error and Result. Keeps the lines |
 | Solve Error (`analysisError`) | double, 0, disabled | | The RMS distance of the points to their straight lines after the last Solve or Find Lines, in pixels of the source |
-| Result (`analysisResult`) | string, empty: a label on Natron, a disabled field on the other hosts | | What the last of Solve, Detect and Find Lines did |
+| Result (`analysisResult`) | string, empty: a label on Natron, a disabled field on the other hosts | | What the last of Solve, Detect, Find Lines and Snap to Edge did |
 | HiDPI (`hidpi`) | boolean, off | | Draws the overlay twice as large, for the hosts that don't say how dense the screen is |
 | Lines (`analysisLines`) | string, empty, secret | | The lines (section 6) |
 
@@ -190,9 +177,9 @@ be infinite.
 Natron shows Result as a label, which doesn't wrap, so each sentence is on a line of its own, and a long list of uncertain
 values takes several. The other hosts show a text field with a single line.
 
-Result describes the last of Solve, Detect and Find Lines, and Solve Error the last solve. They don't change with Model
-or Lens, which would add an undo step, while the colours of the lines do. These are the messages, and the sentences that
-begin Result when they apply, in this order:
+Result describes the last of Solve, Detect, Find Lines and Snap to Edge, and Solve Error the last solve. They don't
+change with Model or Lens, which would add an undo step, while the colours of the lines do. These are the messages, and
+the sentences that begin Result when they apply, in this order:
 
 | Case | Where | Text |
 |---|---|---|
@@ -207,7 +194,7 @@ begin Result when they apply, in this order:
 | No distortion seen, otherwise | Result | The lines are already straight. |
 | Coefficients that the lines don't determine | Result | Uncertain value: Center y. |
 | The same, with an anamorphic lens, 3DE Classic or a 3DE4 anamorphic model | Result, after it | Oblique lines help to tell them. |
-| Lines edited after a solve | Result, alone, or after "Detected …" (section 7.1) | Lines changed since the last solve. |
+| Lines edited after a solve | Result, alone, or after "Detected …" (section 7.1) or "Moved …" (section 8) | Lines changed since the last solve. |
 
 The part of the image that the lines cover is the area of the box around all the points used, on all the frames, over
 that of the format. Section 4.3 says what this sentence is worth. The sentence on the uncertain values is left out when
@@ -457,11 +444,11 @@ obsolete versions 2 to 4 don't get them. The renders are the same with and witho
 
 ### 6.3 What is asked of the host
 
-Drawing and solving read no image. Detect and Find Lines do, and the OpenFX specification says where they may: in
-`kOfxActionRender`-like actions, and "in the `kOfxActionInstanceChanged` and `kOfxActionEndInstanceChanged` actions with
-a `kOfxPropChangeReason` of `kOfxChangeUserEdited`" [[7]](#ref-7). A button gives that reason, and the overlay doesn't:
-when it writes a parameter, the reason is `kOfxChangePluginEdited`. So everything that reads the image is behind a
-button.
+Drawing and solving read no image. Detect, Find Lines and Snap to Edge do, and the OpenFX specification says where they
+may: in `kOfxActionRender`-like actions, and "in the `kOfxActionInstanceChanged` and `kOfxActionEndInstanceChanged`
+actions with a `kOfxPropChangeReason` of `kOfxChangeUserEdited`" [[7]](#ref-7). A button gives that reason, and the
+overlay doesn't: when it writes a parameter, the reason is `kOfxChangePluginEdited`. So everything that reads the image
+is behind a button.
 
 Reading another frame than the current one also needs temporal access, which the host must have and the plug-in must ask
 for, on its descriptor and on the clip. Version 5 of LensDistortion asks for it, for Every N Frames of section 7, where
@@ -470,15 +457,15 @@ so.
 
 | The host lacks | Effect |
 |---|---|
-| Overlays | Lines can't be drawn. Solve still works on lines set by a script, and so do Detect and Find Lines |
+| Overlays | Lines can't be drawn. Solve still works on lines set by a script, and so do the buttons that read the image |
 | The DrawSuite (OFX 1.4) | The OpenGL overlay is used |
 | OpenGL overlays | The DrawSuite overlay is used |
 | A viewer toolbar | The tool is chosen in the Analysis page |
 | Keys in overlays | A line ends by a change of tool, and points are deleted with Remove Point |
 | Labels that change | Result is a text field, disabled |
-| The progress suite | No progress bar, and Detect and Find Lines can't be cancelled |
+| The progress suite | No progress bar, and the buttons that read the image can't be cancelled |
 | Temporal access | Only the current frame can be read |
-| Images in a button press | Detect and Find Lines refuse to run on DaVinci Resolve, which gives garbage there (see [README-hosts.txt](../README-hosts.txt)). Lines drawn by hand are solved as elsewhere |
+| Images in a button press | Detect, Find Lines and Snap to Edge refuse to run on DaVinci Resolve, which gives garbage there (see [README-hosts.txt](../README-hosts.txt)). Lines drawn by hand are solved as elsewhere |
 
 ## 7. Detecting a chart
 
@@ -496,11 +483,12 @@ They are in the Analysis page, before Solve Center:
 |---|---|---|---|
 | Chart (`analysisChart`) | choice, Checkerboard | Checkerboard, Dots, Lines | What to look for |
 | Spacing (`analysisSpacing`) | double, 0 | 0 and up, slider 0 to 200 | The smallest distance between neighboring points, in pixels of the source. 0: all the sizes are tried |
-| Sensitivity (`analysisSensitivity`) | double, 0.5 | 0 to 1 | Higher finds weaker points, and more false ones. Find Lines uses it too (section 9.1) |
+| Sensitivity (`analysisSensitivity`) | double, 0.5 | 0 to 1 | Higher finds weaker points, and more false ones. Find Lines and Snap to Edge use it too (section 9.1) |
 | Frames (`analysisFrames`) | choice, Current Frame | Current Frame, Every N Frames | Every N Frames: the current frame, then every N frames after it |
 | N (`analysisFrameStep`) | integer, 5 | 1 and up, slider 1 to 50 | The step, enabled with Every N Frames |
 | Detect (`analysisDetect`) | button | | Enabled with a connected Source |
 | Find Lines (`analysisFindLines`) | button | | Section 9. Enabled with a connected Source |
+| Snap to Edge (`analysisSnap`) | button | | Section 8. Enabled with a connected Source and lines drawn by hand |
 
 Every N Frames stops at the last frame of the Source, or at that of the timeline if it comes first. Only the current
 frame is read when the host gives no access to the others, and when the Source has no end and the host doesn't say where
@@ -644,25 +632,95 @@ search for bars may take one or two seconds between two questions in 8K.
 
 ## 8. Snapping points to edges
 
-*To come.* A click is good to about a pixel, and an edge can be located to about a tenth, so moving the points onto the
-edges improves the result more than any change to the solver. The button Snap to Edge (`analysisSnap`) does it for the
-lines with a selected point, or for all the lines of the current frame if nothing is selected. It is a button because
-the image can't be read from the overlay (section 6.3). It is one undo step, enabled with a connected Source and lines.
-It moves the points of drawn lines only, and Solve is pressed after it.
+A click is good to about a pixel, and an edge can be located to about a tenth. The button Snap to Edge (`analysisSnap`)
+moves points onto the edges, for the lines with a selected point, or for all the lines of the current frame if nothing is
+selected. It is a button because the image can't be read from the overlay (section 6.3), and because a moved point isn't
+always a better one: the user decides, and looks at the result. It is one undo step, and it moves the points of the lines
+drawn by hand only. Solve is pressed after it.
 
-The edges are those of Find Lines (section 9.1), detected in the image of the frame. For each point $d$ of a line:
+The edges are those of Find Lines (section 9.1), detected in the image of the frame. An edge has a bright side, and the two
+sides of a thin thing, such as a cable, are two edges that have it on opposite sides. If each point went to the edge that
+is nearest to it, a line clicked along the middle of a cable would become a zigzag. So
+[`snapLine`](LensFindLines.cpp#L628-L671) chooses one side for the whole line:
 
-1. The direction $t$ of the line at $d$ is that from the point before to the point after, or to the only neighbour at an
-   end. The normal is $\nu$, perpendicular to $t$ in the original image, in pixels.
-2. The point goes to the nearest place where an edge crosses the normal, up to 5† pixels from $d$. This place is on the
-   curve that joins the points of the edge, not only on one of them. The point only moves across its line.
-3. An edge that crosses the normal at less than 45° doesn't follow the line, and is ignored.
-4. The two sides of a thin thing, such as a cable, are two edges, and the points of its line would go to one or the other.
-   So if another edge, whose bright side is the opposite one, crosses the normal less than 5† pixels from that place, the
-   point stays where it is, as when there is no edge.
+1. The direction $t$ of the line at a point $d$ is that from the point before to the point after, or to the only
+   neighbour at an end. The normal is $\nu$, perpendicular to $t$ in the original image, in pixels.
+2. For each of the two sides, the place of $d$ is the nearest one where an edge with that bright side crosses the normal,
+   up to 5 pixels from $d$. This place is on the curve that joins the points of the edge, not only on one of them. The
+   point only moves across its line. An edge that crosses the normal at less than 45° doesn't follow the line, and is
+   ignored.
+3. The side is the one with the smaller sum of the distances from the points to their places, where a point without a
+   place counts for 5 pixels. The points go to their places on that side, and those without one stay. Along a bar, a few
+   points may be too far from that side, and all of them near the other one. So if the roughness of step 4 is over 0.4
+   pixel with the nearer side, and the other one has places and is smooth, the line goes to the other one.
+4. An edge along the line makes its points smoother, and the edges of other things do the opposite. So for a line of 4
+   points or more, the roughness $\rho$ is the RMS distance of the points to the best parabola over the chord of the
+   line, before and after the moves. If $\rho$ is larger after, and over 0.4 pixel, the whole line stays as it was. A
+   parabola goes through any 3 points, so a line of 3 points is always moved.
 
-All the moves are computed from the positions before the button, so that they don't depend on the order. Result says
-"Moved 18 of 21 points to an edge.".
+All the moves are computed from the positions before the button, so that they don't depend on the order. Two lines that
+share a point each move their own, which may separate them.
+
+Result says "Moved 18 of 21 points to an edge.", then "1 line stays as it was: the edges near it don't follow it." if
+step 4 left one, and "Lines changed since the last solve." if there was one.
+
+| Case | Error |
+|---|---|
+| No point of the lines has an edge | "no clear edge near the points. Try a higher Sensitivity, or move them by hand." |
+| Edges, but step 4 left all the lines that have some | "the edges near the points don't follow the lines. Move the points by hand." |
+| No line drawn by hand on the frame | "no line drawn by hand on this frame." |
+| Only detected lines are selected | "the selected lines come from the image already. Select lines drawn by hand, or nothing." |
+| No source or no image, lines that can't be read, a host without images in a button press | As for Detect |
+
+Nothing changes then, nor after a cancel.
+
+**What it brings.** On four photographs of buildings (1280 to 1920 pixels wide), the 12 longest lines of Find Lines,
+with 7 points each, give a reference. The points are then moved at random, as clicks are, and the table gives the map
+error (section 10.1) against that reference, in pixels, on average over 100 draws:
+
+| Error of a click, along each axis | Before | After | Lines left as they were | Points on another edge, with the nearer side and without step 4 |
+|---|---|---|---|---|
+| 0.5 px | 1.1 to 2.0 | 0.1 to 0.3 | 0 to 3 % | none |
+| 1 px | 2.0 to 2.8 | 0.3 to 0.7 | 0.3 to 5 % | 0.2 to 1.4 % |
+| 2 px | 3.9 to 7.2 | 1.7 to 3.6 | 5 to 18 % | 5 to 13 % |
+
+The reference comes from the same edges, which have one side each, so this is the best case. With a click error of 2
+pixels, a tenth of the points find another edge than the one that was clicked, so zooming in to click still matters. Up
+to 3 pixels instead of 5, clicks that are 2 pixels off gain much less (3.6 to 4.8), and up to 8 pixels brings little more
+(0.9 to 3.2).
+
+A line along the middle of a drawn bar, clicked with an error of 1 pixel, shows what one side for the line brings. The
+numbers are the RMS distance of its 7 points to a parabola, over 400 draws:
+
+| Width of the bar | Before | After | Lines left as they were |
+|---|---|---|---|
+| 2 to 5 px | 0.74 | 0.02 at most | none |
+| 6, 7 px | 0.74 | 0.17, 0.34 | 2, 12 % |
+| 8, 10 px | 0.74 | 0.59, 0.73 | 50, 98 % |
+
+Each side of a wider bar is too far from some of the points, and step 4 then leaves the line.
+
+**What step 4 leaves, and what it can't see.** On [the tutorial's](LensDistortion-tutorial.md) plate, the points are corners
+of separate windows, and the nearest edge is often that of a brick or of the other side of a frame. Three of its six lines
+would become less smooth and stay, 11 of the 37 points move, and the map error goes from 0.63 to 0.70 pixel. Without step
+4, it would be 2.4 pixels.
+
+- It sometimes leaves a line that would have been better. At a click error of 0.5 or 1 pixel, this is at most 2.5 % of the
+  lines of the photographs, where the edge itself is a little rough. With a strong lens, a line can be too bent for a
+  parabola: for one clean edge across the whole image, none to 0.5 % of the lines stay down to K1 = -0.2, 0.8 % at -0.3 and
+  3 % at -0.4. Such a line keeps the accuracy of its clicks.
+- It doesn't see a line that is moved as a whole, or smoothly, to the edge of something else. At a click error of 1 pixel,
+  up to 1.6 % of the lines of the photographs are moved farther from the reference than they were, and up to 6 % at 2
+  pixels.
+- A line of 3 points isn't checked.
+
+**What it can't do.** It needs an edge along the line, with its bright side on the same side all along. The side of a row
+of squares of a checkerboard changes at each square: only about half of the points move, and on a drawn checkerboard
+clicked with an error of 1 pixel, the RMS error of the points goes from 1.0 to 0.7 pixel only. Detect is the button for a
+chart.
+
+A point that has no edge keeps its error, which can then pull the solution more than before, since the other points
+agree. So look at the count in Result, and move or delete the points that stayed.
 
 ## 9. Finding the lines
 
@@ -675,7 +733,7 @@ cutting the edges into straight segments and solving.
 ### 9.1 The edges
 
 [The edge detector of LensDistortion's analysis](EdgeDetector.md) describes the detector, which was written from a
-specification of the published method [[8]](#ref-8), without its program ([its sources](EdgeDetector.md#9-sources)). It
+specification of the published method [[8]](#ref-8), without its program ([its sources](EdgeDetector.md#10-sources)). It
 takes the luminance of section 7.2, step 1, and gives curves of points that are about a pixel apart and placed to better
 than 0.1 pixel on a clean edge.
 
@@ -933,7 +991,7 @@ center, and that each model distorts in the same way when the bottom left corner
 - **Natron**, in Natron-Tests: draw two lines, drag a point, delete a line, undo and redo each, solve, undo the solve,
   the same on the corrected image, then save and load the project.
 
-### 10.4 The tests of Detect and Find Lines
+### 10.4 The tests of Detect, Find Lines and Snap to Edge
 
 - **Detect**, without a host (`functional_lensdistortion_chart`): the images of section 7.3 and random scenes. At least
   95 % of the points of the images, no false point, and bounds on the errors just above those of section 7.3. For an
@@ -950,14 +1008,17 @@ center, and that each model distorts in the same way when the bottom left corner
   dropped, the order of the stages, starts that are far off, the result when the undistorted image is scaled, the limits
   on the number of lines and on the time, and the cancel.
 - **The buttons**, on a fake host (`overlay_host.cpp`): one undo step, the progress, a cancel that changes nothing, when
-  they are enabled, and that they refuse to run under the name of DaVinci Resolve.
+  they are enabled, and that they refuse to run under the name of DaVinci Resolve. For Snap to Edge, also which lines move,
+  with and without a selection, and a line that would become less smooth. The rules of section 8 are tested without a host,
+  with Find Lines: bars of 3 to 8 pixels clicked along their middle, an edge whose bright side changes, and steps.
 - **hostDemo** (`functional_lensdistortion_detect`): `hostdemo_detect.py` draws the three charts and a street in linear
   light, and distorts them with LensDistortion itself. In a new instance, Detect then Solve must give that lens back
-  within 0.2 pixel, and Find Lines within 2 pixels: they measure 0.07 to 0.10 pixel, and 1.0 to 1.2 pixels. This is
-  the largest distance between the two STMaps, which also counts what lines can't see, such as a small change of
+  within 0.2 pixel, and Find Lines within 2 pixels: they measure 0.07 to 0.10 pixel, and 1.0 to 1.2 pixels. This is the
+  largest distance between the two STMaps, which also counts what lines can't see, such as a small change of
   perspective. So it is several times the map error, and the bound of 2 pixels fits this street only. The street is also
-  read 12 times darker, and with a letterbox. The test also reads several frames, replaces detected lines and keeps drawn
-  ones, and checks the errors.
+  read 12 times darker, and with a letterbox. On 21 lines along this street, clicked with an error of 1 pixel along each
+  axis, Snap to Edge then Solve give a largest distance of 0.75 pixel, and Solve alone 9 pixels. The test also reads
+  several frames, replaces detected lines and keeps drawn ones, and checks the errors.
 
 ## 11. Known limits
 

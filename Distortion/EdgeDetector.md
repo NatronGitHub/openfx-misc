@@ -11,7 +11,8 @@ published program.
 ## Summary
 
 The analysis of LensDistortion needs points on things that are straight in the scene. The better they are placed, the
-better the lens is known, and clicks are only good to about a pixel. An edge detector places them by itself.
+better the lens is known, and clicks are only good to about a pixel. An edge detector places them by itself, or moves
+the user's points to the nearest edge.
 
 An edge point is a pixel whose gradient is longer than those of its two neighbors along the image axis that is closest
 to the gradient. The top of the parabola through the three lengths gives its position between the pixels. Points are
@@ -26,8 +27,8 @@ image gives the same curves. A frame of 1920 by 1080 takes about 20 ms on an App
 
 The code is in [`EdgeDetector.h`](EdgeDetector.h) and [`EdgeDetector.cpp`](EdgeDetector.cpp), and knows nothing of
 OFX. Sections 1 to 5 follow the image through the detector: smoothing, gradient, edge points, links and thresholds.
-Section 6 gives the measured accuracy, section 7 the special cases and section 8 the cost. Section 9 tells where the
-method comes from, and what differs from the published one.
+Section 6 moves a point to the nearest edge. Section 7 gives the measured accuracy, section 8 the special cases and
+section 9 the cost. Section 10 tells where the method comes from, and what differs from the published one.
 
 ```mermaid
 flowchart LR
@@ -111,7 +112,18 @@ On noise of standard deviation $s$, the strength is over $T$ at a pixel with a p
 $e^{-T^2 / 2 \varsigma^2}$, where $\varsigma$ is about $1.41\,s$ without smoothing, $0.32\,s$ for $\sigma = 1$ and
 $0.094\,s$ for $\sigma = 2$. A `highThreshold` of $5\,\varsigma$ therefore keeps a few pixels in a million.
 
-## 6. Accuracy
+## 6. Moving a point to the nearest edge
+
+[`nearestOnNormal`](EdgeDetector.cpp#L472-L509) takes a point of a line and the normal of that line, and gives the
+nearest places where a curve crosses the normal, up to a maximum distance. The point only moves across its line, and
+lands between two edge points as well as on one. A curve that crosses the normal at less than 45 degrees doesn't
+follow the line, and is ignored.
+
+There are two places, one for each side that the bright part of the edge may be on. The bright side is on the left of a
+curve, so the direction in which the curve crosses the normal tells them apart. The two sides of a thin thing, such as a
+cable, are two such edges, and the caller chooses the same one for all the points of a line.
+
+## 7. Accuracy
 
 The table gives the distance between the points found and a straight edge between 0 and 100, blurred by a Gaussian of
 standard deviation $b$, measured by the test [`edges.cpp`](../tests/lensdistortion/functional/edges.cpp) without
@@ -125,7 +137,17 @@ smoothing. This is the error of the method itself.
 | 30° | 1 | 0.025 | 0.018 |
 | 45°, a quarter of a pixel off the pixel centers | 1 | 0.013 | 0.013 |
 
-## 7. Special cases
+With noise, on the same kind of edge ($b = 1$, 40 directions), points up to 3 pixels away were moved to the edge along
+its normal. The errors left are, in pixels:
+
+| Noise (standard deviation) | $\sigma$ | Largest error | RMS error |
+|---|---|---|---|
+| none | 1 | 0.02 | 0.01 |
+| 2 % of the step | 1 | 0.08 | 0.03 |
+| 10 % of the step | 1 | 0.45 | 0.13 |
+| 10 % of the step | 1.5 | 0.45 | 0.10 |
+
+## 8. Special cases
 
 - **A NaN or infinite pixel** makes the smoothed image unknown as far as the kernel reaches. There is no edge there,
   nor up to two pixels further. The rest of the image doesn't change, and the positions are always finite.
@@ -135,7 +157,7 @@ smoothing. This is the error of the method itself.
   the same length. The $x$ axis then goes first, and the order of the pixels decides, so turning such an image changes
   some points and links. The points are on the same edges.
 
-## 8. Cost
+## 9. Cost
 
 All the steps take a time proportional to the number of pixels, or of edge points, except the sorting of the links. On
 an Apple M-series Mac and on one thread:
@@ -148,7 +170,7 @@ an Apple M-series Mac and on one thread:
 This is why the detector has no threads. It keeps two images in double precision and one of integers, 180 MB at 4096 ×
 2160, and the links.
 
-## 9. Sources
+## 10. Sources
 
 The method is Canny's [[1]](#ref-1) with the position of Devernay [[2]](#ref-2), as Grompone von Gioi and Randall
 describe it [[3]](#ref-3): undivided differences, the axis closest to the gradient, the parabola, the nearest neighbor
