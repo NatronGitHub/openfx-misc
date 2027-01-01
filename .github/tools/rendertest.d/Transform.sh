@@ -208,9 +208,9 @@ _tile_renders "Transform" TransformPlugin "scale=0.3,0.3 rotate=15" \
     "left_edge=214,280,239,330 right_edge=481,246,506,296 bottom_edge=320,163,370,188 top_edge=350,388,400,413 bottom_left_corner=224,164,254,201 bottom_right_corner=466,164,496,201 top_left_corner=224,375,254,412 top_right_corner=466,375,496,412"
 
 # The GPU render of the Transform3x3 plug-ins (Transform 2, TransformMasked 2, CornerPin 2, CornerPinMasked 2,
-# Card3D 2 and Reformat 3: SupportExt's transform3x3ProcessGPU). With RENDERTEST_GPU=opencl or metal, rendertest.sh
-# renders each float render of this list again on the GPU and compares it with the CPU render: each sample within a
-# relative 1e-5 (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders:
+# Card3D 2 and Reformat 3: SupportExt's transform3x3ProcessGPU). With RENDERTEST_GPU=opencl, metal or cuda,
+# rendertest.sh renders each float render of this list again on the GPU and compares it with the CPU render: each
+# sample within a relative 1e-5 (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders:
 # motion blur at Motion Blur 1, 10 and 100 (a transform animated over the shutter, at render scale 1 and 0.5, on
 # mergea.pfm's colours from -1 to 3 and alphas from -0.5 to 1.5, and on NaN and infinite samples), the paths
 # without blur (None, Supersampling, Exact and Feline) with each filter, Clamp, Deringing and Black Outside, the
