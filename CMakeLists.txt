@@ -830,6 +830,8 @@ function(ofxmisc_overlay_host_test target test)
   ofx_host_stack(${target})
   foreach(_mode drawsuite natron opengl)
     add_test(NAME ${test}_${_mode} COMMAND ${target} ${OFX_PLUGIN_BUILD_DIR} ${_mode})
+    # replaces an OFX_PLUGIN_PATH of the environment, whose plug-ins would be searched too
+    set_tests_properties(${test}_${_mode} PROPERTIES ENVIRONMENT "OFX_PLUGIN_PATH=${OFX_PLUGIN_BUILD_DIR}")
   endforeach()
 endfunction()
 
