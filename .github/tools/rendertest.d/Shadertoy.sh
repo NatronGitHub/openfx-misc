@@ -78,6 +78,30 @@ _stoy "WebGL 1 shader in WebGL 2" iglobaltime.glsl float "" "error:a WebGL 1 uni
 _stoy "WebGL 1 error line" error.glsl float "" "error:line 7~0[:(]7[:()].*undeclaredVariable" "$_param -i iChannel0=ramp $_none --frames 0"
 _stoy "WebGL 2 error line" error.glsl float "" "error:line 7~0[:(]7[:()].*undeclaredVariable" "$_webgl2 $_param -i iChannel0=ramp $_none --frames 0"
 
+# Functional: the tabs Common and Buffer A to D, in files with "// Tab:" lines, which also set what the channels read
+# - the order, the size, the format and the alpha of the buffers, the inputs of the node, a buffer that nothing reads
+_buffers="-i iChannel0=ramp -i iChannel1=solid:0.5,0.5,0.5,0.5 -i iChannel2=solid:0.25,0.5,0.75,1 -i iChannel3=none"
+_stoy "buffers" buffers.glsl "*" "$_green+value:shaderLanguage=1+value:inputSource0=5+value:inputSource1=1+value:inputSource2=4+value:mipmap0=0+value:mipmap2=1+value:wrap2=1+value:bufferBInput0=4+value:bufferBFilter0=0+value:bufferBInput1=2" "" "$_buffers --frames 0"
+_stoy "buffers, WebGL 1" buffers-webgl1.glsl float "$_green" "" "-i iChannel0=none $_none --frames 3"
+# - a tile: the buffers are rendered whole
+_stoy "buffers, tile" buffers.glsl float "$_green+tile" "" "$_buffers --frames 0 --window 16,8,48,40"
+# - each buffer from the one before, with pixels that the shader discards, a macro that makes the name of the channel, and
+#   an image whose corner is not at the origin; the whole image, then a tile
+_chain="bbox=4 -i iChannel0=rod:8,8,40,32 $_none --scale 1 --par=1 --frames 0"
+_stoy "buffers, chain" buffers-chain.glsl float "$_green+bounds=8,8,40,32" "" "$_chain"
+_stoy "buffers, chain, tile" buffers-chain.glsl float "$_green+tile" "" "$_chain --window 12,16,20,24"
+# - the parameters and the inputs that Auto. Params finds in all the tabs
+_stoy "buffers, parameters" buffers-params.glsl float "mean=0.25,0.5,0.75,1+value:paramCount=3+value:paramMaxFloat0=2+value:paramDefaultFloat0=0.25+value:paramDefaultFloat1=0.5+value:paramDefaultFloat2=0.75+value:inputEnable0=0+value:inputEnable1=1+value:inputEnable2=0+value:inputEnable3=1+value:bufferBInput2=1+value:bufferBFilter2=2+value:bufferBWrap2=2" "" "-s autoParams -i iChannel0=none -i iChannel1=solid:1,1,1,1 -i iChannel2=none -i iChannel3=solid:1,1,1,1 --frames 0"
+# - a file without tabs is the Image tab, and empties the others: the Buffer A that it names is the label of the input
+_stoy "buffers, then one tab" buffers.glsl float "mean=0.493,0.493,0.493,0.493+value:inputSource0=0+value:bufferBInput0=0" "" "imageShaderFileName=$_stoy_dir/one-tab.glsl -s imageShaderCompile $_buffers --frames 0"
+# - the messages: the tab and the line of an error, in a buffer and in Common, a buffer of the previous frame,
+#   an unknown tab
+_stoy "buffers, error line" buffers-error.glsl float "" "error:Buffer C, line 4~Buffer C, line 4[^0-9].*undeclaredVariable" "-i iChannel0=none $_none --frames 0"
+_stoy "buffers, error line in Common" buffers-common-error.glsl float "" "error:Common, line 4~Common, line 4[^0-9].*undeclaredVariable" "-i iChannel0=none $_none --frames 0"
+_stoy "buffers, previous frame" buffers-feedback.glsl float "" "error:Buffer A reads Buffer B~Buffer A reads Buffer B in iChannel1, which is its image of the previous frame: this is not supported yet" "-i iChannel0=none $_none --frames 0"
+_stoy "buffers, previous frame of itself" buffers-self.glsl float "" "error:Buffer A reads itself~Buffer A reads Buffer A in iChannel0, which is its image of the previous frame" "-i iChannel0=none $_none --frames 0"
+_stoy "unknown tab" unknown-tab.glsl float "" "error:an unknown tab~the tab .Cube A. is not supported" "-i iChannel0=ramp $_none --frames 0"
+
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
 # renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
 # Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
@@ -88,5 +112,5 @@ if [ -n "$shadertoy_bundle" ]; then
         tests+=("Shadertoy OpenGL preset $_name|net.sf.openfx.Shadertoy|general|float|maxsec=120||--gpu=opengl -i iChannel0=ramp -i iChannel1=checker:8 imageShaderPreset=$_i --frames 0 --scale 0.25")
     done < <(shadertoy_presets "$shadertoy_bundle")
 fi
-unset _i _name _none _stoy_dir _gpu _green _webgl2 _uniforms _param
+unset _i _name _none _stoy_dir _gpu _green _webgl2 _uniforms _param _buffers _chain
 unset -f _stoy

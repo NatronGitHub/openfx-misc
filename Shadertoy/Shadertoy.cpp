@@ -72,13 +72,15 @@ namespace Shadertoy {
 //OFXS_NAMESPACE_ANONYMOUS_ENTER // defines external classes
 #define NBINPUTS SHADERTOY_NBINPUTS
 #define NBUNIFORMS SHADERTOY_NBUNIFORMS
+#define NBBUFFERS SHADERTOY_NBBUFFERS
+#define NBTABS SHADERTOY_NBTABS
 
 #define kPluginName "Shadertoy"
 #define kPluginGrouping "Filter"
 #define kPluginDescription \
     "Apply a Shadertoy fragment shader. See http://www.shadertoy.com\n" \
     "\n" \
-    "This plugin runs the image shaders of Shadertoy https://www.shadertoy.com. Multipass shaders and sound are not supported, but some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.\n" \
+    "This plugin runs the image shaders of Shadertoy https://www.shadertoy.com. It also renders their buffers, except those that read the image of the previous frame (see \"Common and Buffer tabs\" below). Sound is not supported.\n" \
     "\n" \
     "The \"Shader Language\" parameter, in the \"Image Shader\" group, gives the language of the shader source:\n" \
     "\n" \
@@ -90,8 +92,8 @@ namespace Shadertoy {
     "\n" \
     "Running a shader of shadertoy.com\n" \
     "\n" \
-    "1. In the \"Image Shader\" group, copy the code of the \"Image\" tab of the shader into \"Source\". If the shader has a \"Common\" tab, copy the code of that tab first, and the code of the \"Image\" tab below it. Shaders with \"Buffer\" tabs are multipass shaders (see below).\n" \
-    "2. Set \"Shader Language\" to \"WebGL 2\", then press \"Compile\". If there is an error, the line numbers in its messages are those of \"Source\".\n" \
+    "1. In the \"Image Shader\" group, copy the code of the \"Image\" tab of the shader into \"Source\". If the shader has other tabs, copy the code of each one into the source of the group that has its name, \"Common\" or \"Buffer A\" to \"Buffer D\", and set the \"Input\" of each channel of each tab (see \"Common and Buffer tabs\" below).\n" \
+    "2. Set \"Shader Language\" to \"WebGL 2\", then press \"Compile\". If there is an error, the line numbers in its messages are those of \"Source\", or of the tab that the message names.\n" \
     "3. Connect an image to each iChannel input that the shader uses, and set the filter and wrap parameters of that input as on the web site.\n" \
     "\n" \
     "A comment line `// Language: WebGL 2` (or `// Language: WebGL 1`) in the source sets \"Shader Language\" when the source is loaded from a file or a preset, pasted, or edited. Without this comment, \"Shader Language\" stays as it is, except when a preset is loaded: a preset without this comment is in WebGL 1. Undoing a paste brings back the source, but not \"Shader Language\".\n" \
@@ -313,6 +315,9 @@ namespace Shadertoy {
     "  `// iChannel0: Source (Source image.), filter=linear, wrap=clamp`\n" \
     "* The following comment line sets the \"Shader Language\" parameter when the source is loaded, pasted or edited (possible values are WebGL 1 and WebGL 2):\n" \
     "  `// Language: WebGL 2`\n" \
+    "* These comment lines make a channel read a buffer, and start a tab in a file (see \"Common and Buffer tabs\" below):\n" \
+    "  `// iChannel0: Buffer A, filter=nearest, wrap=clamp`\n" \
+    "  `// Tab: Buffer A`\n" \
     "* And this one sets the output bounding box (possible values are Default, Union, Intersection, and iChannel0 to iChannel3):\n" \
     "  `// BBox: iChannel0`\n" \
     "\n" \
@@ -376,18 +381,39 @@ namespace Shadertoy {
     "As an example, take a look at the changes made to the [Barrel Blur Chroma](https://www.shadertoy.com/view/XssGz8) Shadertoy: the OpenFX version is available as a preset in the Shadertoy node as \"Effects/Barrel Blur Chroma\". When it was converted to OpenFX, all gamma compression and decompression operations were identified and removed.\n" \
     "\n" \
     "\n" \
-    "Multipass shaders\n" \
+    "Common and Buffer tabs\n" \
     "\n" \
-    "Most multipass shaders (those using BufA, BufB, BufC, or BufD) can be implemented using the Shadertoy plugin.\n" \
+    "A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the tabs after it can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.\n" \
     "\n" \
-    "The shader sources for two sample multipass shadertoys are available as Natron PyPlugs (but the shader sources are also available separately next to the PyPlugs if you want to use these in another OpenFX host:\n" \
+    "In the \"Image Shader\" group:\n" \
     "\n" \
-    "- a 3-pass circular bokeh blur https://www.shadertoy.com/view/Xd33Dl (available as https://github.com/NatronGitHub/natron-plugins/tree/master/GLSL/Blur/BokehCircular_GL)\n" \
-    "- a 4-pass octagonal bokeh blur https://www.shadertoy.com/view/lst3Df (available as https://github.com/NatronGitHub/natron-plugins/tree/master/GLSL/Blur/BokehOctagon_GL)\n" \
+    "* Each tab has a source: \"Source\" for Image, and one in each of the groups \"Common\", \"Buffer A\", \"Buffer B\", \"Buffer C\" and \"Buffer D\". A buffer without a source does not exist, and is read as black.\n" \
+    "* In each tab, the \"Input\" of iChannel0 to iChannel3 is an input of the node or a buffer. It is next to the filter and the wrap mode of this channel, and is visible if the code uses the channel. On the web site, click on a tab to see what its channels read.\n" \
     "\n" \
-    "The principle is very simple: since multipass cannot be done using a single Shadertoy, use several Shadertoy nodes, route the textures between them, and link the parameters. You can learn from these two examples. To figure out the route between textures, click on the tab for each shader in shadertoy.com, and check which shader output is connected to the input textures (iChannel0, etc.) for this shader. The connections between nodes should follow these rules.\n" \
+    "A comment line in the source of the tab can set the input, the filter and the wrap mode of a channel. It is read when a file or a preset is loaded, and by \"Reload\" and \"Auto. Params\":\n" \
     "\n" \
-    "The only multipass effects that can not be implemented are the shaders that read back the content of a buffer to compute that same buffer, because compositing graphs cannot have loops (the execution of such a graph would cause an infinite recursion). One example is this progressive lightmap render https://www.shadertoy.com/view/MttSWS, where BufB from the previous render is read back as iChannel1 in the BufB shader.\n" \
+    "    // iChannel0: Buffer A, filter=nearest, wrap=clamp\n" \
+    "    // iChannel1: iChannel2\n" \
+    "\n" \
+    "Here, iChannel0 reads Buffer A, and iChannel1 reads the third input of the node. A new shader, from \"Load from File\" or \"Load from Preset\", replaces everything: a channel without this comment reads the input of the node that has its number, and a buffer is read with the linear filter and the clamp wrap mode if the comment does not give them. \"Reload\" and \"Auto. Params\" change only what a comment gives, and keep what was set by hand. A comment that gives a channel another input also gives it the default filter and wrap mode of that input. If the file no longer has a buffer, \"Reload\" makes the channels that read it those of a new shader. BBox always keeps its value if no comment gives it.\n" \
+    "\n" \
+    "A comment in Common is for the channels of all the tabs that have no comment of their own. If the buffer that a comment names has no source, the channel reads the input of the node, and the name is the label of that input. Selecting an input of the node for a channel enables that input.\n" \
+    "\n" \
+    "A file, or a preset, can hold all the tabs. Each one starts with a line that names it:\n" \
+    "\n" \
+    "    // Tab: Common\n" \
+    "    // Tab: Buffer A\n" \
+    "    // Tab: Image\n" \
+    "\n" \
+    "The text before the first of these lines belongs to Common, with its comments on the channels. A line that starts with `// Tab:` counts even inside a comment `/* */`. Loading a file replaces all the tabs: a file without these lines is the Image tab, and the other tabs are emptied. These lines only work in a file: in a source, they are comments.\n" \
+    "\n" \
+    "The limits are:\n" \
+    "\n" \
+    "* Previous frame: a buffer that reads itself or a later buffer reads the image of the previous frame, as simulations and accumulations do. This is not supported yet: the render stops with a message.\n" \
+    "* Inputs: all the tabs share the four inputs of the node.\n" \
+    "* Same image in two channels: if two channels of a tab read the same image, both have the filter and the wrap mode of the last one.\n" \
+    "* Extra parameters: a uniform that has the same name in several tabs is one parameter. It must have the same type in all of them.\n" \
+    "* Size: a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.\n" \
     "\n" \
     "\n" \
     "Default textures and videos\n" \
@@ -403,7 +429,7 @@ namespace Shadertoy {
 #define kPluginDescriptionMarkdown \
     "Apply a [Shadertoy](http://www.shadertoy.com) fragment shader.\n" \
     "\n" \
-    "This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). Multipass shaders and sound are not supported, but some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.\n" \
+    "This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). It also renders their buffers, except those that read the image of the previous frame (see \"Common and Buffer tabs\" below). Sound is not supported.\n" \
     "\n" \
     "The \"Shader Language\" parameter, in the \"Image Shader\" group, gives the language of the shader source:\n" \
     "\n" \
@@ -415,8 +441,8 @@ namespace Shadertoy {
     "\n" \
     "### Running a shader of shadertoy.com\n" \
     "\n" \
-    "1. In the \"Image Shader\" group, copy the code of the \"Image\" tab of the shader into \"Source\". If the shader has a \"Common\" tab, copy the code of that tab first, and the code of the \"Image\" tab below it. Shaders with \"Buffer\" tabs are multipass shaders (see below).\n" \
-    "2. Set \"Shader Language\" to \"WebGL 2\", then press \"Compile\". If there is an error, the line numbers in its messages are those of \"Source\".\n" \
+    "1. In the \"Image Shader\" group, copy the code of the \"Image\" tab of the shader into \"Source\". If the shader has other tabs, copy the code of each one into the source of the group that has its name, \"Common\" or \"Buffer A\" to \"Buffer D\", and set the \"Input\" of each channel of each tab (see \"Common and Buffer tabs\" below).\n" \
+    "2. Set \"Shader Language\" to \"WebGL 2\", then press \"Compile\". If there is an error, the line numbers in its messages are those of \"Source\", or of the tab that the message names.\n" \
     "3. Connect an image to each iChannel input that the shader uses, and set the filter and wrap parameters of that input as on the web site.\n" \
     "\n" \
     "A comment line `// Language: WebGL 2` (or `// Language: WebGL 1`) in the source sets \"Shader Language\" when the source is loaded from a file or a preset, pasted, or edited. Without this comment, \"Shader Language\" stays as it is, except when a preset is loaded: a preset without this comment is in WebGL 1. Undoing a paste brings back the source, but not \"Shader Language\".\n" \
@@ -649,6 +675,9 @@ namespace Shadertoy {
     "  `// iChannel0: Source (Source image.), filter=linear, wrap=clamp`\n" \
     "* The following comment line sets the \"Shader Language\" parameter when the source is loaded, pasted or edited (possible values are WebGL 1 and WebGL 2):\n" \
     "  `// Language: WebGL 2`\n" \
+    "* These comment lines make a channel read a buffer, and start a tab in a file (see \"Common and Buffer tabs\" below):\n" \
+    "  `// iChannel0: Buffer A, filter=nearest, wrap=clamp`\n" \
+    "  `// Tab: Buffer A`\n" \
     "* And this one sets the output bounding box (possible values are Default, Union, Intersection, and iChannel0 to iChannel3):\n" \
     "  `// BBox: iChannel0`\n" \
     "\n" \
@@ -710,18 +739,39 @@ namespace Shadertoy {
     "\n" \
     "As an example, take a look at the changes made to the [Barrel Blur Chroma](https://www.shadertoy.com/view/XssGz8) Shadertoy: the OpenFX version is available as a preset in the Shadertoy node as \"Effects/Barrel Blur Chroma\". When it was converted to OpenFX, all gamma compression and decompression operations were identified and removed.\n" \
     "\n" \
-    "### Multipass shaders\n" \
+    "### Common and Buffer tabs\n" \
     "\n" \
-    "Most multipass shaders (those using BufA, BufB, BufC, or BufD) can be implemented using the Shadertoy plugin.\n" \
+    "A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the tabs after it can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.\n" \
     "\n" \
-    "The shader sources for two sample multipass shadertoys are available as Natron PyPlugs (but the shader sources are also available separately next to the PyPlugs if you want to use these in another OpenFX host:\n" \
+    "In the \"Image Shader\" group:\n" \
     "\n" \
-    "- a [3-pass circular bokeh blur](https://www.shadertoy.com/view/Xd33Dl) (available as [Community/GLSL/BokehCircular_GL](https://github.com/NatronGitHub/natron-plugins/tree/master/GLSL/Blur/BokehCircular_GL) in natron-plugins)\n" \
-    "- a [4-pass octagonal bokeh blur](https://www.shadertoy.com/view/lst3Df) (available as [Community/GLSL/BokehOctagon_GL](https://github.com/NatronGitHub/natron-plugins/tree/master/GLSL/Blur/BokehOctagon_GL) in natron-plugins)\n" \
+    "* Each tab has a source: \"Source\" for Image, and one in each of the groups \"Common\", \"Buffer A\", \"Buffer B\", \"Buffer C\" and \"Buffer D\". A buffer without a source does not exist, and is read as black.\n" \
+    "* In each tab, the \"Input\" of iChannel0 to iChannel3 is an input of the node or a buffer. It is next to the filter and the wrap mode of this channel, and is visible if the code uses the channel. On the web site, click on a tab to see what its channels read.\n" \
     "\n" \
-    "The principle is very simple: since multipass cannot be done using a single Shadertoy, use several Shadertoy nodes, route the textures between them, and link the parameters. You can learn from these two examples. To figure out the route between textures, click on the tab for each shader in shadertoy.com, and check which shader output is connected to the input textures (iChannel0, etc.) for this shader. The connections between nodes should follow these rules.\n" \
+    "A comment line in the source of the tab can set the input, the filter and the wrap mode of a channel. It is read when a file or a preset is loaded, and by \"Reload\" and \"Auto. Params\":\n" \
     "\n" \
-    "The only multipass effects that can not be implemented are the shaders that read back the content of a buffer to compute that same buffer, because compositing graphs cannot have loops (the execution of such a graph would cause an infinite recursion). One example is [this progressive lightmap render](https://www.shadertoy.com/view/MttSWS), where BufB from the previous render is read back as iChannel1 in the BufB shader.\n" \
+    "    // iChannel0: Buffer A, filter=nearest, wrap=clamp\n" \
+    "    // iChannel1: iChannel2\n" \
+    "\n" \
+    "Here, iChannel0 reads Buffer A, and iChannel1 reads the third input of the node. A new shader, from \"Load from File\" or \"Load from Preset\", replaces everything: a channel without this comment reads the input of the node that has its number, and a buffer is read with the linear filter and the clamp wrap mode if the comment does not give them. \"Reload\" and \"Auto. Params\" change only what a comment gives, and keep what was set by hand. A comment that gives a channel another input also gives it the default filter and wrap mode of that input. If the file no longer has a buffer, \"Reload\" makes the channels that read it those of a new shader. BBox always keeps its value if no comment gives it.\n" \
+    "\n" \
+    "A comment in Common is for the channels of all the tabs that have no comment of their own. If the buffer that a comment names has no source, the channel reads the input of the node, and the name is the label of that input. Selecting an input of the node for a channel enables that input.\n" \
+    "\n" \
+    "A file, or a preset, can hold all the tabs. Each one starts with a line that names it:\n" \
+    "\n" \
+    "    // Tab: Common\n" \
+    "    // Tab: Buffer A\n" \
+    "    // Tab: Image\n" \
+    "\n" \
+    "The text before the first of these lines belongs to Common, with its comments on the channels. A line that starts with `// Tab:` counts even inside a comment `/* */`. Loading a file replaces all the tabs: a file without these lines is the Image tab, and the other tabs are emptied. These lines only work in a file: in a source, they are comments.\n" \
+    "\n" \
+    "The limits are:\n" \
+    "\n" \
+    "* __Previous frame:__ a buffer that reads itself or a later buffer reads the image of the previous frame, as simulations and accumulations do. This is not supported yet: the render stops with a message.\n" \
+    "* __Inputs:__ all the tabs share the four inputs of the node.\n" \
+    "* __Same image in two channels:__ if two channels of a tab read the same image, both have the filter and the wrap mode of the last one.\n" \
+    "* __Extra parameters:__ a uniform that has the same name in several tabs is one parameter. It must have the same type in all of them.\n" \
+    "* __Size:__ a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.\n" \
     "\n" \
     "### Default textures and videos\n" \
     "\n" \
@@ -745,7 +795,8 @@ namespace Shadertoy {
 //      Shader Language: WebGL 2 shaders, compiled as GLSL 3.30 (the default is WebGL 1, as before);
 //      iFrame is the frame number (it was always 0);
 //      a channel without an input is black (iChannel1 to iChannel3 showed the image of iChannel0);
-//      the CPU render writes an Alpha Output, and images whose rows are padded (it failed)
+//      the CPU render writes an Alpha Output, and images whose rows are padded (it failed);
+//      the tabs Common and Buffer A to D, without the image of the previous frame (Image alone renders as before)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -800,11 +851,11 @@ namespace Shadertoy {
 
 #define kParamImageShaderFileName "imageShaderFileName"
 #define kParamImageShaderFileNameLabel "Load from File"
-#define kParamImageShaderFileNameHint "Load the source from the given file. The file contents is only loaded once. Press the \"Reload\" button to load again the same file."
+#define kParamImageShaderFileNameHint "Load the source from the given file. The file contents is only loaded once. Press the \"Reload\" button to load again the same file. A file may have several tabs, each after a line \"// Tab: Common\", \"// Tab: Buffer A\" (to D) or \"// Tab: Image\". It replaces all the tabs: without these lines, it is the Image tab, and the others are emptied. The channels without a comment \"// iChannel0: ...\" read the input that has their number, with the default filter and wrap mode. \"Reload\" keeps what was set by hand for them."
 
 #define kParamImageShaderReload "imageShaderReload"
 #define kParamImageShaderReloadLabel "Reload"
-#define kParamImageShaderReloadHint "Reload the source from the given file."
+#define kParamImageShaderReloadHint "Reload the source from the given file. This changes only the inputs, the filters and the wrap modes that its comments give, and keeps those that were set by hand. A channel that read a buffer that the file no longer has reads the input that has its number."
 
 #define kParamImageShaderPresetDir "imageShaderPresetDir"
 #define kParamImageShaderPresetDirLabel "Presets Directory"
@@ -817,6 +868,12 @@ namespace Shadertoy {
 #define kParamImageShaderSource "imageShaderSource"
 #define kParamImageShaderSourceLabel "Source"
 #define kParamImageShaderSourceHint "Image shader.\n\n" kShaderInputsHint
+
+// the other tabs: a group each, with its source, and the channels of the buffers
+#define kGroupCommon "commonGroup"
+#define kParamCommonSource "commonSource"
+#define kParamCommonSourceHint "The code of the Common tab, which comes before the code of every other tab."
+#define kParamBufferSourceHint "The code of this buffer, an image that the next buffers and the Image tab can read: select it as the \"Input\" of one of their channels. It has the size of iResolution and is made of 32-bit floating-point numbers, alpha included. Without code, there is no such buffer. A buffer can't read itself or a later buffer yet, since that is their image of the previous frame.\n\nSee \"Source\" for the inputs of the shader."
 
 #define kParamShaderLanguage "shaderLanguage"
 #define kParamShaderLanguageLabel "Shader Language"
@@ -836,7 +893,7 @@ namespace Shadertoy {
 
 #define kParamAuto "autoParams"
 #define kParamAutoLabel "Auto. Params"
-#define kParamAutoHint "Automatically set the parameters from the shader source next time image is rendered. May require clicking twice, depending on the OpenFX host. Also reset these parameters to their default value."
+#define kParamAutoHint "Automatically set the parameters from the shader source next time image is rendered. May require clicking twice, depending on the OpenFX host. Also reset the extra parameters to their default value. The inputs, the filters, the wrap modes and the labels of the channels change only if a comment in the source gives them."
 
 #define kParamResetParams "resetParams"
 #define kParamResetParamsLabel "Reset Params Values"
@@ -965,6 +1022,14 @@ namespace Shadertoy {
 #define kParamInputWrapOptionRepeat "Repeat", "WRAP_S/T = GL_REPEAT", "repeat"
 #define kParamInputWrapOptionClamp "Clamp", "WRAP_S/T = GL_CLAMP_TO_EDGE", "clamp"
 #define kParamInputWrapOptionMirror "Mirror", "WRAP_S/T = GL_MIRRORED_REPEAT", "mirror"
+
+// the input, the filter and the wrap mode of iChannel0..3 in the Image tab, followed by the channel number; for the
+// buffers, see tabParamName()
+#define kParamInputSource "inputSource"
+#define kParamInputSourceLabel "Input"
+#define kParamInputSourceHint "What this channel of this tab reads: an input of the node, or the image of a buffer. A comment \"// iChannel0: Buffer A, filter=nearest, wrap=clamp\" in the source of the tab sets it when a file or a preset is loaded, or by \"Auto. Params\". Without such a comment, a file or a preset sets the input that has the number of the channel, and \"Auto. Params\" changes nothing. Selecting an input of the node enables it. If two channels of a tab read the same image, they have the same filter and wrap mode, those of the last one."
+#define kParamInputSourceOptionIChannel "iChannel"
+#define kParamInputSourceOptionIChannelHint "The input of the node iChannel"
 
 #define kParamInputName "inputName" // name for the label for each input
 
@@ -1104,6 +1169,39 @@ presetsFromDir(const string &dir, std::vector<ShadertoyPlugin::Preset>& presets)
     }
 }
 
+// The name of a param of a tab other than Image: "bufferASource", "bufferAInput0"...
+static
+string
+tabParamName(int tab,
+             const string& name)
+{
+    assert(0 <= tab && tab < NBBUFFERS);
+
+    return string("buffer") + (char)('A' + tab) + name;
+}
+
+static
+string
+sourceParamName(int tab)
+{
+    return (tab == eTabImage) ? string(kParamImageShaderSource) : (tab == eTabCommon) ? string(kParamCommonSource) : tabParamName(tab, "Source");
+}
+
+// The name of a param of a channel: name is kParamInputSource, kParamInputFilter or kParamInputWrap, the one of Image
+static
+string
+channelParamName(int tab,
+                 const char* name,
+                 unsigned channel)
+{
+    const string nb = unsignedToString(channel);
+    if (tab == eTabImage) {
+        return name + nb;
+    }
+
+    return tabParamName( tab, ( !std::strcmp(name, kParamInputSource) ? "Input" : !std::strcmp(name, kParamInputFilter) ? "Filter" : "Wrap" ) + nb );
+}
+
 double
 ShadertoyPlugin::ftod(float f)
 {
@@ -1151,8 +1249,9 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _inputEnable  (NBINPUTS, (BooleanParam*) NULL)
     , _inputLabel   (NBINPUTS, (StringParam*) NULL)
     , _inputHint    (NBINPUTS, (StringParam*) NULL)
-    , _inputFilter  (NBINPUTS, (ChoiceParam*) NULL)
-    , _inputWrap    (NBINPUTS, (ChoiceParam*) NULL)
+    , _channelInput()
+    , _channelFilter()
+    , _channelWrap()
     , _bbox(NULL)
     , _format(NULL)
     , _formatSize(NULL)
@@ -1162,7 +1261,7 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _imageShaderPreset(NULL)
     , _imageShaderPresetString(NULL)
     , _shaderLanguage(NULL)
-    , _imageShaderSource(NULL)
+    , _sources()
     , _imageShaderCompile(NULL)
     , _imageShaderTriggerRender(NULL)
     , _imageShaderParamsUpdated(NULL)
@@ -1234,9 +1333,12 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
         _inputEnable[i] = fetchBooleanParam(kParamInputEnable + nb);
         _inputLabel[i] = fetchStringParam(kParamInputLabel + nb);
         _inputHint[i] = fetchStringParam(kParamInputHint + nb);
-        _inputFilter[i] = fetchChoiceParam(kParamInputFilter + nb);
-        _inputWrap[i] = fetchChoiceParam(kParamInputWrap + nb);
-        assert(_inputEnable[i] && _inputLabel[i] && _inputHint[i] && _inputFilter[i] && _inputWrap[i]);
+        for (int tab = 0; tab < NBTABS; ++tab) {
+            _channelInput[tab][i] = fetchChoiceParam( channelParamName(tab, kParamInputSource, i) );
+            _channelFilter[tab][i] = fetchChoiceParam( channelParamName(tab, kParamInputFilter, i) );
+            _channelWrap[tab][i] = fetchChoiceParam( channelParamName(tab, kParamInputWrap, i) );
+        }
+        assert(_inputEnable[i] && _inputLabel[i] && _inputHint[i]);
     }
 
     _bbox = fetchChoiceParam(kParamBBox);
@@ -1251,11 +1353,13 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
         _imageShaderPresetString = fetchStringParam(kNatronOfxParamStringSublabelName);
     }
     _shaderLanguage = fetchChoiceParam(kParamShaderLanguage);
-    _imageShaderSource = fetchStringParam(kParamImageShaderSource);
+    for (int tab = 0; tab <= eTabCommon; ++tab) {
+        _sources[tab] = fetchStringParam( sourceParamName(tab) );
+    }
     _imageShaderCompile = fetchPushButtonParam(kParamImageShaderCompile);
     _imageShaderTriggerRender = fetchIntParam(kParamImageShaderTriggerRender);
     _imageShaderParamsUpdated = fetchBooleanParam(kParamImageShaderParamsUpdated);
-    assert(_imageShaderFileName && _shaderLanguage && _imageShaderSource && _imageShaderCompile && _imageShaderTriggerRender && _imageShaderParamsUpdated);
+    assert(_imageShaderFileName && _shaderLanguage && _imageShaderCompile && _imageShaderTriggerRender && _imageShaderParamsUpdated);
     _mouseParams = fetchBooleanParam(kParamMouseParams);
     assert(_mouseParams);
     _mousePosition = fetchDouble2DParam(kParamMousePosition);
@@ -1610,6 +1714,29 @@ starts_with(const string &str,
     return (str.substr( 0, prefix.size() ) == prefix);
 }
 
+// Set a choice, if it changes: setting it to the same value may trigger an unnecessary instancechanged on some hosts
+static
+void
+setChoice(ChoiceParam* param,
+          int value)
+{
+    if (param->getValue() != value) {
+        param->setValue(value);
+    }
+}
+
+static
+void
+setString(StringParam* param,
+          const string& value)
+{
+    string previous;
+    param->getValue(previous);
+    if (previous != value) {
+        param->setValue(value);
+    }
+}
+
 void
 ShadertoyPlugin::updateVisibility()
 {
@@ -1632,13 +1759,29 @@ ShadertoyPlugin::updateVisibility()
     for (unsigned i = 0; i < _paramType.size(); ++i) {
         updateVisibilityParam(i, i < paramCount);
     }
+    ShaderSources sources;
+    getSources(sources);
+    bool hasBuffers = false;
+    for (int tab = 0; tab < NBBUFFERS; ++tab) {
+        const bool exists = !isBlank(sources[tab]);
+        hasBuffers = hasBuffers || exists;
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            const bool visible = exists && usesChannel(sources, tab, i);
+            _channelInput[tab][i]->setIsSecretAndDisabled(!visible);
+            _channelFilter[tab][i]->setIsSecretAndDisabled(!visible);
+            _channelWrap[tab][i]->setIsSecretAndDisabled(!visible);
+        }
+    }
     for (unsigned i = 0; i < NBINPUTS; ++i) {
         bool enabled = _inputEnable[i]->getValue();
         //_srcClips[i]->setIsSecretAndDisabled(!enabled);
         _inputLabel[i]->setIsSecretAndDisabled(!enabled);
         _inputHint[i]->setIsSecretAndDisabled(!enabled);
-        _inputFilter[i]->setIsSecretAndDisabled(!enabled);
-        _inputWrap[i]->setIsSecretAndDisabled(!enabled);
+        // (this channel of Image may read a buffer, and not this input)
+        const bool visible = enabled || ( hasBuffers && usesChannel(sources, eTabImage, i) );
+        _channelInput[eTabImage][i]->setIsSecretAndDisabled( !(visible && hasBuffers) );
+        _channelFilter[eTabImage][i]->setIsSecretAndDisabled(!visible);
+        _channelWrap[eTabImage][i]->setIsSecretAndDisabled(!visible);
     }
 }
 
@@ -1772,20 +1915,12 @@ ShadertoyPlugin::updateExtra()
                 if ( extracted.inputEnabled[i] != _inputEnable[i]->getValue() ) {
                     _inputEnable[i]->setValue(extracted.inputEnabled[i]);
                 }
-                string s;
-                _inputLabel[i]->getValue(s);
-                if (extracted.inputLabel[i] != s) {
-                    _inputLabel[i]->setValue(extracted.inputLabel[i]);
+                // (without a comment, they stay as they are)
+                if ( !extracted.inputLabel[i].empty() ) {
+                    setString(_inputLabel[i], extracted.inputLabel[i]);
                 }
-                _inputHint[i]->getValue(s);
-                if (extracted.inputHint[i] != s) {
-                    _inputHint[i]->setValue(extracted.inputHint[i]);
-                }
-                if ( extracted.inputFilter[i] != _inputFilter[i]->getValue() ) {
-                    _inputFilter[i]->setValue(extracted.inputFilter[i]);
-                }
-                if ( extracted.inputWrap[i] != _inputWrap[i]->getValue() ) {
-                    _inputWrap[i]->setValue(extracted.inputWrap[i]);
+                if ( !extracted.inputHint[i].empty() ) {
+                    setString(_inputHint[i], extracted.inputHint[i]);
                 }
             }
             if ( extracted.hasMouse != _mouseParams->getValue() ) {
@@ -2230,11 +2365,92 @@ ShadertoyPlugin::resetParamsValues()
     }
 } // ShadertoyPlugin::resetParamsValues
 
-// Set the source to the contents of a file, and the language to that of its "// Language:" comment (without one, WebGL 1
-// for a preset). Returns false, with a message, if the file can't be read.
+void
+ShadertoyPlugin::getSources(ShaderSources& sources) const
+{
+    for (int tab = 0; tab <= eTabCommon; ++tab) {
+        _sources[tab]->getValue(sources[tab]);
+    }
+}
+
+void
+ShadertoyPlugin::setSources(const ShaderSources& sources)
+{
+    for (int tab = 0; tab <= eTabCommon; ++tab) {
+        string previous;
+        _sources[tab]->getValue(previous);
+        if ( (tab == eTabImage) || (sources[tab] != previous) ) {
+            _sources[tab]->setValue(sources[tab]);
+        }
+    }
+}
+
+// Set what the channels of the tabs read, and their filters and wrap modes, from the comments of the sources. What the
+// comments don't give has its default value in a new shader, as well as the labels of the inputs; else it stays as the user
+// may have set it, and updateExtra() sets the labels that the comments give.
+void
+ShadertoyPlugin::updateChannels(ShaderUpdateEnum update)
+{
+    ShaderSources sources;
+    getSources(sources);
+    const bool isNewShader = (update == eShaderUpdateNew);
+    std::array<string, NBINPUTS> labels, hints; // of a new shader: those of Image, else of the first buffer that gives one
+    for (int n = 0; n < NBTABS; ++n) {
+        const int tab = (n == 0) ? (int)eTabImage : n - 1;
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            TabChannel previous;
+            previous.input = _channelInput[tab][i]->getValue();
+            previous.filter = (FilterEnum)_channelFilter[tab][i]->getValue();
+            previous.wrap = (WrapEnum)_channelWrap[tab][i]->getValue();
+            // (Auto. Params keeps a buffer without a source, which the user may paste later)
+            const bool isRemoved = (update == eShaderUpdateReload) && (previous.input >= NBINPUTS) && isBlank(sources[previous.input - NBINPUTS]);
+            const TabChannel channel = getTabChannel(sources, tab, i, (isNewShader || isRemoved) ? nullptr : &previous);
+            setChoice(_channelInput[tab][i], channel.input);
+            setChoice(_channelFilter[tab][i], channel.filter);
+            setChoice(_channelWrap[tab][i], channel.wrap);
+            if ( (channel.input < NBINPUTS) && ( (tab == eTabImage) || !isBlank(sources[tab]) ) && usesChannel(sources, tab, i) ) {
+                enableInput(channel.input);
+                if ( labels[channel.input].empty() ) {
+                    labels[channel.input] = channel.label;
+                    hints[channel.input] = channel.hint;
+                }
+            }
+        }
+    }
+    for (unsigned i = 0; isNewShader && i < NBINPUTS; ++i) {
+        setString(_inputLabel[i], labels[i]);
+        setString(_inputHint[i], hints[i]);
+    }
+    for (unsigned i = 0; !isNewShader && i < NBINPUTS; ++i) {
+        // a label that named a buffer before it had a source
+        string label;
+        _inputLabel[i]->getValue(label);
+        for (int tab = 0; tab < NBBUFFERS; ++tab) {
+            if ( (label == tabName(tab)) && !isBlank(sources[tab]) ) {
+                setString( _inputLabel[i], string() );
+                setString( _inputHint[i], string() );
+            }
+        }
+    }
+    updateClips();
+    updateVisibility();
+}
+
+// Without this, the channels that read this input are black.
+void
+ShadertoyPlugin::enableInput(int input)
+{
+    if ( !_inputEnable[input]->getValue() ) {
+        _inputEnable[input]->setValue(true);
+    }
+}
+
+// Set the sources to the contents of a file, the channels of its tabs, and the language to that of its "// Language:"
+// comment (without one, WebGL 1 for a preset). Returns false, with a message, if the file can't be read.
 bool
 ShadertoyPlugin::loadImageShader(const string& fileName,
-                                 bool isPreset)
+                                 bool isPreset,
+                                 ShaderUpdateEnum update)
 {
     std::ifstream t( fileName.c_str() );
     if ( !t.good() ) {
@@ -2243,7 +2459,17 @@ ShadertoyPlugin::loadImageShader(const string& fileName,
         return false;
     }
     const string str( ( std::istreambuf_iterator<char>(t) ), std::istreambuf_iterator<char>() );
-    _imageShaderSource->setValue(str);
+    ShaderSources sources;
+    bool hasTabs;
+    string error;
+    if ( !splitTabs(str, sources, hasTabs, error) ) {
+        sendMessage(Message::eMessageError, "", string("Error: Cannot load file ") + fileName + ": " + error);
+
+        return false;
+    }
+    EditBlock eb(*this, isPreset ? kParamImageShaderPreset : kParamImageShaderFileName);
+    setSources(sources);
+    updateChannels(update);
     // here too, since a host may not call changedParam() for a source that does not change (Reload)
     ShaderLanguageEnum language = eShaderLanguageWebGL1;
     if (getLanguageInfo(str.c_str(), language) || isPreset) {
@@ -2258,6 +2484,15 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
                               const string &paramName)
 {
     const double time = args.time;
+    const auto changedTab = [&]() { // the tab whose source this is, or -1
+                                for (int tab = 0; tab <= eTabCommon; ++tab) {
+                                    if ( paramName == sourceParamName(tab) ) {
+                                        return tab;
+                                    }
+                                }
+
+                                return -1;
+                            } ();
 
     if ( (paramName == kParamBBox) && (args.reason == eChangeUserEdit) ) {
         updateVisibility();
@@ -2271,7 +2506,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         string imageShaderFileName;
         _imageShaderFileName->getValueAtTime(time, imageShaderFileName);
         if ( !imageShaderFileName.empty() ) {
-            loadImageShader(imageShaderFileName, false);
+            loadImageShader(imageShaderFileName, false, (paramName == kParamImageShaderReload) ? eShaderUpdateReload : eShaderUpdateNew);
         }
     } else if (paramName == kParamImageShaderPresetDir) {
         string dir;
@@ -2289,7 +2524,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
             // load image shader from file
             string imageShaderFileName = _presets[preset].filename;
             if ( !imageShaderFileName.empty() ) {
-                loadImageShader(imageShaderFileName, true);
+                loadImageShader(imageShaderFileName, true, eShaderUpdateNew);
                 std::string label;
                 _imageShaderPreset->getOption(preset + 1, label);
                 // keep only the preset name
@@ -2326,6 +2561,11 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         clearPersistentMessage();
         _imageShaderTriggerRender->setValue(_imageShaderTriggerRender->getValueAtTime(time) + 1);
     } else if ( (paramName == kParamAuto) || (paramName == kParamImageShaderParamsUpdated) ) {
+        if (paramName == kParamAuto) {
+            // before the compilation, which finds the inputs of the node that the tabs read, and their labels
+            EditBlock eb(*this, kParamAuto);
+            updateChannels(eShaderUpdateAutoParams);
+        }
         bool recompile = true;
         {
             std::lock_guard<std::mutex> lock(_imageShaderMutex);
@@ -2354,17 +2594,18 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
     } else if (paramName == kParamResetParams) {
         EditBlock eb(*this, kParamResetParams);
         resetParamsValues();
-    } else if (paramName == kParamImageShaderSource) {
+    } else if (changedTab >= 0) {
         _imageShaderCompile->setEnabled(true);
         {
             // a "// Language: WebGL 2" comment
             string source;
-            _imageShaderSource->getValue(source);
+            _sources[changedTab]->getValue(source);
             ShaderLanguageEnum language;
             if ( getLanguageInfo(source.c_str(), language) && ( _shaderLanguage->getValue() != (int)language ) ) {
                 _shaderLanguage->setValue(language);
             }
         }
+        updateVisibility(); // the channels that the tab uses
         if (args.reason == eChangeUserEdit) {
             if (_imageShaderPreset) {
                 _imageShaderPreset->setValue(0);
@@ -2376,6 +2617,15 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
     } else if (paramName == kParamShaderLanguage) {
         // the next render compiles the source in this language: its error message may not hold anymore
         clearPersistentMessage();
+    } else if ( starts_with(paramName, kParamInputSource) ||
+                ( starts_with(paramName, "buffer") && (paramName.find("Input") != string::npos) ) ) {
+        clearPersistentMessage(); // it may be about what the channels read
+        const int input = (args.reason == eChangeUserEdit) ? fetchChoiceParam(paramName)->getValue() : NBINPUTS;
+        if (input < NBINPUTS) {
+            enableInput(input);
+            updateClips();
+            updateVisibility();
+        }
     } else if ( ( (paramName == kParamCount) ||
                   starts_with(paramName, kParamName) ) && (args.reason == eChangeUserEdit) ) {
         {
@@ -2408,8 +2658,6 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
     } else if ( starts_with(paramName, kParamInputEnable) && (args.reason == eChangeUserEdit) ) {
         updateClips();
         updateVisibility();
-    } else if ( (paramName == kParamImageShaderSource) && (args.reason == eChangeUserEdit) ) {
-        _imageShaderCompile->setEnabled(true);
     } else if (paramName == kParamRendererInfo) {
         string message;
         {
@@ -2797,6 +3045,134 @@ defineRGBA(ImageEffectDescriptor &desc,
     //defineRGBASub(desc, nb, kParamMaxVec4, kParamMaxLabel, kParamMaxHint, false, DBL_MAX, page, group);
 }
 
+// The input, the filter or the wrap mode of a channel of a tab
+static ChoiceParamDescriptor*
+defineChannelChoice(ImageEffectDescriptor &desc,
+                    int tab,
+                    const char* name,
+                    unsigned channel,
+                    PageParamDescriptor *page,
+                    GroupParamDescriptor *group)
+{
+    ChoiceParamDescriptor* param = desc.defineChoiceParam( channelParamName(tab, name, channel) );
+
+    param->setAnimates(false);
+    if (page) {
+        page->addChild(*param);
+    }
+    if (group) {
+        param->setParent(*group);
+    }
+
+    return param;
+}
+
+static void
+defineChannelInput(ImageEffectDescriptor &desc,
+                   int tab,
+                   unsigned channel,
+                   PageParamDescriptor *page,
+                   GroupParamDescriptor *group)
+{
+    ChoiceParamDescriptor* param = defineChannelChoice(desc, tab, kParamInputSource, channel, page, group);
+
+    // (the channels of Image are on a line that starts with the name of the channel)
+    param->setLabel( (tab == eTabImage) ? string(kParamInputSourceLabel) : (kClipChannel + unsignedToString(channel)) );
+    param->setHint(kParamInputSourceHint);
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        const string nb = unsignedToString(i);
+        param->appendOption(kParamInputSourceOptionIChannel + nb, kParamInputSourceOptionIChannelHint + nb + '.', kParamInputSourceOptionIChannel + nb);
+    }
+    for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+        param->appendOption( tabName(buffer), string("The image of ") + tabName(buffer) + '.', tabParamName(buffer, "") );
+    }
+    param->setDefault(channel);
+    param->setLayoutHint(eLayoutHintNoNewLine, 1);
+}
+
+static void
+defineChannelFilter(ImageEffectDescriptor &desc,
+                    int tab,
+                    unsigned channel,
+                    PageParamDescriptor *page,
+                    GroupParamDescriptor *group)
+{
+    ChoiceParamDescriptor* param = defineChannelChoice(desc, tab, kParamInputFilter, channel, page, group);
+
+    param->setLabel(kParamInputFilterLabel);
+    param->setHint(kParamInputFilterHint);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterNearest);
+    param->appendOption(kParamInputFilterOptionNearest);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterLinear);
+    param->appendOption(kParamInputFilterOptionLinear);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterMipmap);
+    param->appendOption(kParamInputFilterOptionMipmap);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterAnisotropic);
+    param->appendOption(kParamInputFilterOptionAnisotropic);
+    param->setDefault( (tab == eTabImage) ? (int)ShadertoyPlugin::eFilterMipmap : (int)ShadertoyPlugin::eFilterLinear );
+    param->setLayoutHint(eLayoutHintNoNewLine, 1);
+}
+
+static void
+defineChannelWrap(ImageEffectDescriptor &desc,
+                  int tab,
+                  unsigned channel,
+                  PageParamDescriptor *page,
+                  GroupParamDescriptor *group)
+{
+    ChoiceParamDescriptor* param = defineChannelChoice(desc, tab, kParamInputWrap, channel, page, group);
+
+    param->setLabelAndHint(kParamInputWrapLabel);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eWrapRepeat);
+    param->appendOption(kParamInputWrapOptionRepeat);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eWrapClamp);
+    param->appendOption(kParamInputWrapOptionClamp);
+    assert(param->getNOptions() == (int)ShadertoyPlugin::eWrapMirror);
+    param->appendOption(kParamInputWrapOptionMirror);
+    param->setDefault( (tab == eTabImage) ? (int)ShadertoyPlugin::eWrapRepeat : (int)ShadertoyPlugin::eWrapClamp );
+}
+
+// The group of Common or of a buffer, inside the group Image Shader: its source, and the channels of a buffer
+static void
+defineTab(ImageEffectDescriptor &desc,
+          int tab,
+          PageParamDescriptor *page,
+          GroupParamDescriptor *parent)
+{
+    const bool isCommon = (tab == eTabCommon);
+    GroupParamDescriptor* group = desc.defineGroupParam( isCommon ? string(kGroupCommon) : tabParamName(tab, "Group") );
+
+    if (group) {
+        group->setLabel( tabName(tab) );
+        group->setOpen(false);
+        if (page) {
+            page->addChild(*group);
+        }
+        if (parent) {
+            group->setParent(*parent);
+        }
+    }
+    {
+        StringParamDescriptor* param = desc.defineStringParam( sourceParamName(tab) );
+        param->setLabel( string(tabName(tab)) + " Source" );
+        param->setHint(isCommon ? kParamCommonSourceHint : kParamBufferSourceHint);
+        param->setStringType(eStringTypeMultiLine);
+        param->setEvaluateOnChange(false); // render is triggered using kParamImageShaderTriggerRender
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+        if (group) {
+            param->setParent(*group);
+        }
+    }
+    for (unsigned i = 0; !isCommon && i < NBINPUTS; ++i) {
+        defineChannelInput(desc, tab, i, page, group);
+        defineChannelFilter(desc, tab, i, page, group);
+        defineChannelWrap(desc, tab, i, page, group);
+    }
+}
+
 void
 ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                                           ContextEnum context)
@@ -3015,6 +3391,11 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
 
+        defineTab(desc, eTabCommon, page, group);
+        for (int tab = 0; tab < NBBUFFERS; ++tab) {
+            defineTab(desc, tab, page, group);
+        }
+
         {
             PushButtonParamDescriptor* param = desc.definePushButtonParam(kParamImageShaderCompile);
             param->setLabel(kParamImageShaderCompileLabel);
@@ -3112,46 +3493,9 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                     param->setParent(*group);
                 }
             }
-            {
-                ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamInputFilter + nb);
-                param->setLabel(kParamInputFilterLabel);
-                param->setHint(kParamInputFilterHint);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterNearest);
-                param->appendOption(kParamInputFilterOptionNearest);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterLinear);
-                param->appendOption(kParamInputFilterOptionLinear);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterMipmap);
-                param->appendOption(kParamInputFilterOptionMipmap);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eFilterAnisotropic);
-                param->appendOption(kParamInputFilterOptionAnisotropic);
-                param->setDefault( (int)ShadertoyPlugin::eFilterMipmap );
-                param->setAnimates(false);
-                param->setLayoutHint(eLayoutHintNoNewLine, 1);
-                if (page) {
-                    page->addChild(*param);
-                }
-                if (group) {
-                    param->setParent(*group);
-                }
-            }
-            {
-                ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamInputWrap + nb);
-                param->setLabelAndHint(kParamInputWrapLabel);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eWrapRepeat);
-                param->appendOption(kParamInputWrapOptionRepeat);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eWrapClamp);
-                param->appendOption(kParamInputWrapOptionClamp);
-                assert(param->getNOptions() == (int)ShadertoyPlugin::eWrapMirror);
-                param->appendOption(kParamInputWrapOptionMirror);
-                param->setDefault( (int)ShadertoyPlugin::eWrapRepeat );
-                param->setAnimates(false);
-                if (page) {
-                    page->addChild(*param);
-                }
-                if (group) {
-                    param->setParent(*group);
-                }
-            }
+            defineChannelInput(desc, eTabImage, i, page, group);
+            defineChannelFilter(desc, eTabImage, i, page, group);
+            defineChannelWrap(desc, eTabImage, i, page, group);
             {
                 StringParamDescriptor* param = desc.defineStringParam(kParamInputLabel + nb);
                 param->setLabel(kParamInputLabelLabel);
