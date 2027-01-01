@@ -856,8 +856,8 @@ endif()
 
 ########################################################################
 # functional_lensdistortion_* (ctest, BUILD_TESTING): LensDistortion's analysis (tests/lensdistortion/functional). _lines,
-# _solve, _models and _overlay_geometry: the text of its lines, its solver, the lens models that it solves, and the geometry
-# of its viewer overlay, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
+# _solve, _models, _overlay_geometry and _chart: the text of its lines, its solver, the lens models that it solves, the
+# geometry of its viewer overlay and its chart detector, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
 # those of GridWarp above. _hostdemo (OFX_BUILD_HOSTDEMO): hostdemo_solve.py presses Solve on lines read in a render of a
 # known lens, for each model.
 ########################################################################
@@ -869,8 +869,10 @@ if(BUILD_TESTING AND BUILD_MISC)
     Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
   add_executable(functional_lensdistortion_overlay_geometry tests/lensdistortion/functional/overlay_geometry.cpp
     Distortion/LensLinesOverlay.cpp Distortion/DistortionModel.cpp)
+  add_executable(functional_lensdistortion_chart tests/lensdistortion/functional/chart.cpp Distortion/LensChart.cpp
+    Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
   set(_ld_tests functional_lensdistortion_lines functional_lensdistortion_solve functional_lensdistortion_models
-    functional_lensdistortion_overlay_geometry)
+    functional_lensdistortion_overlay_geometry functional_lensdistortion_chart)
   foreach(_t IN LISTS _ld_tests)
     target_link_libraries(${_t} PRIVATE openfx::Support)
     add_test(NAME ${_t} COMMAND ${_t})
