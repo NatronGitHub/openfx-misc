@@ -37,6 +37,8 @@
 #   Contents/Resources, where Natron loads the PyPlugs of a bundle: a PyPlug's .py, its .gizmo and
 #   its icons (Natron finds the icon of a PyPlug next to its .py);
 # - COMPONENTS: the SupportExt components (supportext_add_sources) that its sources use;
+#   With OFXMISC_GPU_CUDA, GPU and TRANSFORM3X3_GPU bring GPU_CUDA (SupportExt's CUDA back end, and
+#   the kernels compiled for it); without it, those plug-ins don't declare CUDA (ofxsGPUAvailable());
 # - DEBUG_ONLY: only compiled in debug builds (#ifdef DEBUG): no bundle in other builds;
 # - NO_ID_CHECK: an ID (prefix + dir) that no plug-in identifier of the sources starts with;
 # - LINK_GL: its own code calls OpenGL (an overlay), without a SupportExt component that links it;
@@ -107,6 +109,9 @@ function(ofxmisc_plugin NAME)
   endif()
   if(_p_OPENMP AND NOT MSVC) # MSVC has OpenMP 2.0 only
     list(APPEND _args OPENMP)
+  endif()
+  if(OFXMISC_GPU_CUDA AND ("GPU" IN_LIST _p_COMPONENTS OR "TRANSFORM3X3_GPU" IN_LIST _p_COMPONENTS))
+    list(APPEND _p_COMPONENTS GPU_CUDA)
   endif()
   if(_p_COMPONENTS)
     list(APPEND _args PROPERTIES OFXMISC_SUPPORTEXT_COMPONENTS ${_p_COMPONENTS})

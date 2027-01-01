@@ -41,12 +41,13 @@
 #include "Blur/CImgBlurGPUParams.h"
 #include "CImgFilter.h"
 
-// The GPU APIs of the GPU render of the CImg filters below, those of OpenCL and Metal that the build has
+// The GPU APIs of the GPU render of the CImg filters below, those of OpenCL, Metal and CUDA that the build has
 // (ofxsGPUAvailable()): what each version that renders on the GPU declares and gives its instances
 inline OFX::GPUApiSet
 CImgGPUApis()
 {
-    return OFX::ofxsGPUAvailable( OFX::GPUApiSet{OFX::GPUApiEnum::eGPUApiOpenCL, OFX::GPUApiEnum::eGPUApiMetal} );
+    return OFX::ofxsGPUAvailable( OFX::GPUApiSet{OFX::GPUApiEnum::eGPUApiOpenCL, OFX::GPUApiEnum::eGPUApiMetal,
+                                                  OFX::GPUApiEnum::eGPUApiCUDA} );
 }
 
 // A CImgFilterPluginHelper whose renderGPU() uses GPUFilterRender, with the instance's GPU decision _gpu
