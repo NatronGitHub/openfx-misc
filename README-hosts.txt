@@ -288,7 +288,9 @@ Caveats/Bugs:
   fetches its Sample and SampleClean images the same way, so it is expected not to work there either
   (unconfirmed: not run on Resolve).
   GenerateLUT's Generate button reads its input the same way, so it refuses to run on Resolve (the
-  hostName check in GenerateLUT.cpp) instead of writing a LUT of that content. Source: the entry above.
+  hostName check in GenerateLUT.cpp) instead of writing a LUT of that content. So do LensDistortion's
+  Detect and Find Lines (LensAnalysis::getProblemWithSource() in LensAnalysis.cpp), which would find a
+  wrong lens; lines drawn by hand and Solve read no image, and still work. Source: the entry above.
 - OpenGL overlays are drawn too small (as in Fusion): the plug-ins with overlays have a "HiDPI"
   checkbox. Source: https://github.com/NatronGitHub/openfx-misc/issues/46.
 

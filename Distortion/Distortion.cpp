@@ -147,7 +147,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 5
 #define kPluginLensDistortionDescriptionAnalysis \
     "\n\n" \
-    "The Analysis page finds the distortion of a lens from straight things in the image. Choose the Add Line tool, click three points or more along each of several things that are straight in the scene, such as the edges of a building, near the edges of the image too, and press Solve: it finds the coefficients of the chosen Model, such as K1, K2 and Center. The lines are drawn on the original image, or on the corrected one when Direction is Undistort."
+    "The Analysis page finds the distortion of a lens from straight things in the image. Choose the Add Line tool, click three points or more along each of several things that are straight in the scene, such as the edges of a building, near the edges of the image too, and press Solve: it finds the coefficients of the chosen Model, such as K1, K2 and Center. The lines are drawn on the original image, or on the corrected one when Direction is Undistort. Find Lines finds such lines by itself on a shot with long straight edges, and Detect makes them from a filmed chart."
 
 #define kPluginLensDistortionIdentifier "net.sf.openfx.LensDistortion"
 
@@ -313,8 +313,8 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 //              host that follows the OFX spec made it infinite; with no Source connected, the host decides
 //              (Natron#3010)
 //              (#881, version 5.1, not released yet) an Analysis page: the user draws lines in the viewer over things that are
-//              straight in the scene, and Solve finds the coefficients of the chosen model from them (LensAnalysis.h). The
-//              renders are unchanged: they read the coefficients
+//              straight in the scene, or Detect and Find Lines find them in the Source, and Solve finds the coefficients
+//              of the chosen model from them (LensAnalysis.h). The renders are unchanged: they read the coefficients
 // versions 5.1, 4.1, 3.1 and 2.1 (not released yet, so this is fixed in place; 4.0 and before had the bug): PFBarrel and
 //              the 3DE models place their center relative to the bottom left corner of Format, as the other models
 //              and as their definitions. They took (0, 0) for that corner, so a format that starts elsewhere (e.g.
@@ -3233,6 +3233,14 @@ private:
     /** @brief called when a param has just had its value changed */
     void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
+    void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL
+    {
+        MultiPlaneEffect::changedClip(args, clipName);
+        if (_analysis) {
+            _analysis->updateEnabled(); // Detect and Find Lines need a Source
+        }
+    }
+
     /** @brief The sync private data action, called when the effect needs to sync any private data to persistent parameters */
     virtual void syncPrivateData(void) OVERRIDE FINAL
     {
@@ -3246,6 +3254,7 @@ private:
     LensModels::Model getLensModel() const OVERRIDE FINAL;
     OfxRectD getLensFormat(double time, double* par) OVERRIDE FINAL;
     bool isLensUndistorted(double time) const OVERRIDE FINAL;
+    Clip* getLensSource() const OVERRIDE FINAL { return ( _srcClip && _srcClip->isConnected() ) ? _srcClip : nullptr; }
 
     Distortion3DEParams get3DEParams(double time) const;
     DistortionModel* newModelNuke(const OfxRectD& format, const OfxPointD& renderScale, double time);
@@ -5771,6 +5780,17 @@ public:
     virtual ImageEffect* createInstance(OfxImageEffectHandle handle, ContextEnum context) OVERRIDE FINAL;
 };
 
+// Whether the plug-in may read its Source at other frames than the current one: the buttons of LensDistortion's analysis
+// do. "it is an error for a plugin to attempt random temporal image access" without saying so, or if the host doesn't
+// support it (ofxImageClip.rst)
+template<DistortionPluginEnum plugin>
+static bool
+readsOtherFrames(int majorVersion)
+{
+    return (plugin == eDistortionPluginLensDistortion) && (majorVersion >= kPluginVersionLensDistortion5) &&
+           getImageEffectHostDescription()->temporalClipAccess;
+}
+
 template<DistortionPluginEnum plugin, int majorVersion>
 void
 DistortionPluginFactory<plugin, majorVersion>::describe(ImageEffectDescriptor &desc)
@@ -5822,7 +5842,7 @@ DistortionPluginFactory<plugin, majorVersion>::describe(ImageEffectDescriptor &d
     desc.setHostFrameThreading(false);
     desc.setSupportsMultiResolution(kSupportsMultiResolution);
     desc.setSupportsTiles(kSupportsTiles);
-    desc.setTemporalClipAccess(false);
+    desc.setTemporalClipAccess( readsOtherFrames<plugin>( this->getMajorVersion() ) );
     desc.setRenderTwiceAlways(false);
     desc.setSupportsMultipleClipPARs( pluginSupportsMultipleClipPARs(plugin) );
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
@@ -5935,7 +5955,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
     srcClip->addSupportedComponent(ePixelComponentXY);
 #endif
     srcClip->addSupportedComponent(ePixelComponentAlpha);
-    srcClip->setTemporalClipAccess(false);
+    srcClip->setTemporalClipAccess( readsOtherFrames<plugin>( this->getMajorVersion() ) );
     srcClip->setSupportsTiles(kSupportsTiles);
 #ifdef OFX_EXTENSIONS_NUKE
     srcClip->setCanTransform(true); // we can concatenate transforms upwards on srcClip only

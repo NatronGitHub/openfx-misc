@@ -23,9 +23,11 @@
 //
 // Usage: functional_lensdistortion_overlay_host PLUGIN_DIRECTORY drawsuite|natron|opengl
 // - drawsuite: a host without a selection rectangle: the tools, the keys and the selection, the undo steps, Solve, Reject
-//   and Reset with a pixel aspect ratio and an offset of the format, the corrected image, and what is refused;
+//   and Reset with a pixel aspect ratio and an offset of the format, Detect and Find Lines, the corrected image, and what is
+//   refused;
 // - natron: a host that draws the selection rectangle and has a viewer toolbar;
-// - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
+// - opengl: a host named DaVinciResolve, with no DrawSuite, and no OpenGL context current: nothing is drawn, the pen
+//   works, and Detect and Find Lines refuse to read the image.
 //
 // Prints one line per failed check, then the summary line, and exits with 0 if all passed.
 
@@ -290,13 +292,15 @@ testEvaluate(Plugin* plugin)
             ++count;
         }
     }
-    check(count == 7, "the parameters of the analysis");
+    check(count == 12, "the parameters of the analysis");
 }
 
-// Straight lines of the scene, as a lens with k1, k2 and a center distorts them, over the format of the effect
+// Straight lines of the scene, as a lens with k1, k2 and a center distorts them, over the format of the effect,
+// or over a part of it from its corner
 Lines
 distortedLines(const Session& s,
-               const OFX::DistortionModelNukeParams& params)
+               const OFX::DistortionModelNukeParams& params,
+               double part = 1.)
 {
     const double par = s.effect->getProjectPixelAspectRatio();
     const OfxPointD& o = s.effect->formatOrigin;
@@ -311,7 +315,7 @@ distortedLines(const Session& s,
         for (int i = 0; i <= 6; ++i) {
             const double t = i / 6.;
             OfxPointD d;
-            check(model.distortConverged( (o.x + size.x * (e[0] + t * (e[2] - e[0])) ) / par, o.y + size.y * (e[1] + t * (e[3] - e[1])), &d.x, &d.y ),
+            check(model.distortConverged( (o.x + part * size.x * (e[0] + t * (e[2] - e[0])) ) / par, o.y + part * size.y * (e[1] + t * (e[3] - e[1])), &d.x, &d.y ),
                   "the lens shows this point");
             line.points.push_back({d.x * par, d.y});
         }
@@ -424,8 +428,16 @@ testWarnings(Plugin* plugin,
     check(text.find("Oblique lines help to tell them." + separator + "3 lines on 2 frames, error ") != std::string::npos &&
           text.find(" px." + separator + "Largest error: ") != std::string::npos, "then what Solve did: " + text);
 
-    // a model with many coefficients: their names take several lines
+    // enough lines, in a part of the image
     s.choose("lens", 0, "spherical");
+    const std::string smallPart = "The lines cover a small part of the image: add some elsewhere.";
+    for (double part : {1., 0.9, 0.4}) {
+        s.setLines( distortedLines(s, lens, part) );
+        s.press("analysisSolve");
+        check( (s.text("analysisResult").rfind(smallPart, 0) == 0) == (part == 0.4), "the part of the image that the lines cover: " + s.text("analysisResult") );
+    }
+
+    // a model with many coefficients: their names take several lines
     s.choose("model", 3, "3deanamorphic6");
     s.setLines( distortedLines(s, lens) );
     s.press("analysisSolve");
@@ -584,6 +596,111 @@ testRefusedLines(Plugin* plugin)
     check(s.text("analysisLines").empty(), "the next clicks are refused too");
 }
 
+int
+countDetected(const Lines& lines,
+              double time)
+{
+    return static_cast<int>( std::count_if(lines.begin(), lines.end(), [time](const Line& l) { return l.detected && l.time == time; }) );
+}
+
+// Detect and Find Lines on a checkerboard without distortion (hostdemo_detect.py has distorted images): which lines they
+// replace, Result, the undo steps and the cancel
+void
+testDetect(Plugin* plugin,
+           const std::string& separator)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    s.effect->setSource("none");
+    s.sourceConnected();
+    check(!s.enabled("analysisDetect") && !s.enabled("analysisFindLines"), "Detect and Find Lines are disabled without a source");
+    s.effect->setSource("checker:96");
+    s.sourceConnected();
+    check(s.enabled("analysisDetect") && s.enabled("analysisFindLines"), "and enabled with one");
+    check(!s.enabled("analysisFrameStep"), "N is disabled with Current Frame");
+
+    // one line drawn by hand and one detected on each of the frames 1 and 2
+    Lines before = someLines();
+    before.push_back(before[2]);
+    before[1].detected = before[3].detected = true;
+    s.setLines(before);
+    for (const char* button : {"analysisDetect", "analysisFindLines"}) {
+        s.effect->updates = 0;
+        s.effect->cancelAt = 1;
+        s.noStep(std::string("a cancelled ") + button, [&] { s.press(button); });
+        check(s.effect->messages == 0 && s.effect->updates == 1, "and says nothing");
+    }
+    // inside a frame, where the host is asked every 50 ms: a fast machine may end before
+    for (const char* button : {"analysisDetect", "analysisFindLines"}) {
+        s.effect->updates = 0;
+        s.effect->cancelAt = 2;
+        s.press(button);
+        const bool isUnchanged = s.lines().size() == before.size() && s.text("analysisResult").empty();
+        check( s.effect->messages == 0 && (s.effect->updates < 2 || (s.effect->updates == 2 && isUnchanged) ), std::string(button) + " cancelled inside a frame" );
+        s.setLines(before);
+        s.press("analysisReset");
+    }
+    s.effect->cancelAt = 0;
+    s.step("Detect", [&] { s.press("analysisDetect"); });
+    const Lines after = s.lines();
+    const int detected = countDetected(after, 1.);
+    check(after.size() == 3 + static_cast<std::size_t>(detected) && detected > 15, "replaces the detected lines of the frame, alone");
+    check(after.size() > 3 && hasPoints(after[0], before[0].points) && hasPoints(after[1], before[2].points) && hasPoints(after[2], before[3].points), "and keeps the others");
+    const std::string result = s.text("analysisResult");
+    check(result.rfind("Detected ", 0) == 0 && result.find(std::to_string(detected) + " lines on 1 frame.") == result.size() - std::to_string(detected).size() - 18, "Result: " + result);
+    check(!s.enabled("analysisReject") && s.enabled("analysisSolve"), "the lines are not solved yet");
+    o.draw();
+    check(greenPoints(o) + redPoints(o) == 0, "so they have no error");
+
+    // an image at half the resolution gives the same positions
+    const auto setScale = [&](double scale) {
+        o.renderScale = {scale, scale};
+        s.effect->setRenderState( o.renderScale, s.effect->getProjectPixelRect(o.renderScale), {} );
+    };
+    setScale(0.5);
+    s.press("analysisDetect");
+    setScale(1.);
+    s.effect->clearRenderState();
+    const Lines half = s.lines();
+    double farthest = (half.size() == after.size()) ? 0. : 1e9;
+    for (std::size_t l = 3; l < after.size() && farthest < 1e9; ++l) {
+        for (const auto& ends : { std::make_pair(after[l].points.front(), half[l].points.front()), std::make_pair(after[l].points.back(), half[l].points.back()) }) {
+            farthest = std::max( farthest, std::hypot(ends.first.x - ends.second.x, ends.first.y - ends.second.y) );
+        }
+    }
+    check(farthest < 0.5, "a proxy gives the same lines: " + std::to_string(farthest) + " pixels");
+    s.setLines(after);
+    s.press("analysisReset");
+    s.press("analysisDetect");
+
+    s.step("Solve", [&] { s.press("analysisSolve"); });
+    check(s.effect->messages == 0 && s.text("analysisResult").find("The lines are already straight.") != std::string::npos, "the chart isn't distorted: " + s.text("analysisResult"));
+    s.step("Detect after Solve", [&] { s.press("analysisDetect"); });
+    check(s.text("analysisResult") == result + separator + "Lines changed since the last solve.", "Result: " + s.text("analysisResult"));
+    check(s.lines().size() == after.size(), "the same lines again");
+
+    s.press("analysisReset");
+    s.press("analysisDetect");
+    s.step("Clear Frame", [&] { s.press("analysisClearFrame"); });
+    check(s.text("analysisResult").empty() && s.lines().size() == 2, "Result doesn't speak of lines that are no longer there");
+
+    // Find Lines also solves, in the same step
+    s.set("k1", 0.01);
+    s.step("Find Lines", [&] { s.press("analysisFindLines"); });
+    const int found = countDetected(s.lines(), 1.);
+    check(found >= 10 && s.lines().size() == 2 + static_cast<std::size_t>(found) && hasPoints(s.lines()[0], before[2].points), "adds its lines: " + std::to_string(found));
+    check(s.text("analysisResult").find("Found " + std::to_string(found) + " lines on 1 frame." + separator) != std::string::npos, "Result: " + s.text("analysisResult"));
+    check(s.number("k1") == 0. && s.effect->messages == 0, "and the coefficients of straight edges are the defaults");
+
+    s.setLines("damaged");
+    for (const char* button : {"analysisDetect", "analysisFindLines"}) {
+        s.effect->messages = 0;
+        s.noStep(std::string(button) + " with damaged lines", [&] { s.press(button); });
+        check(s.effect->messages == 1 && s.effect->lastMessage.find("damaged") != std::string::npos, "says why: " + s.effect->lastMessage);
+    }
+}
+
 // Natron's selection rectangle (ofxNatron.h, extension 7) selects, and its viewer toolbar has the parameters of the lines
 void
 testNatron(Plugin* plugin)
@@ -635,6 +752,16 @@ testOpenGL(Plugin* plugin)
     check(o.primitives.empty(), "a V1 overlay doesn't use the DrawSuite");
     s.step("a drag", [&] { o.drag(200., 100., 10., 20.); });
     check(hasPoints(s.lines()[0], { {100., 100.}, {210., 120.}, {300., 100.} }), "moves the point");
+
+    // DaVinci Resolve gives garbage for an image to a button press (README-hosts.txt)
+    s.effect->setSource("checker:96");
+    s.sourceConnected();
+    for (const char* button : {"analysisDetect", "analysisFindLines"}) {
+        s.effect->messages = s.effect->updates = 0;
+        s.noStep(button, [&] { s.press(button); });
+        check(s.effect->messages == 1 && s.effect->updates == 0 && s.effect->lastMessage.find("does not give the image") != std::string::npos,
+              "says why: " + s.effect->lastMessage);
+    }
 }
 
 void
@@ -644,6 +771,7 @@ runTests(Plugin* plugin,
     if (mode == "natron") {
         testNatron(plugin);
         testWarnings(plugin, "<br>");
+        testDetect(plugin, "<br>");
         testAddLine(plugin);
     } else if (mode == "opengl") {
         testOpenGL(plugin);
@@ -654,6 +782,7 @@ runTests(Plugin* plugin,
         testEvaluate(plugin);
         testSolve(plugin);
         testWarnings(plugin, " ");
+        testDetect(plugin, " ");
         testCorrectedImage(plugin);
         testRefusals(plugin);
         testRefusedLines(plugin);
