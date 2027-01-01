@@ -235,6 +235,8 @@ OFXS_GPU_KERNEL(cimgBlurGPUSum)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
         const int x0 = (p->axis == 0) ? (int)q0 - r : o;
         const int y0 = (p->axis == 0) ? o : (int)q0 - r;
         int i = (y0 - p->srcDesc.y1) * p->srcDesc.rowStride + (x0 - p->srcDesc.x1) * n;
+        // (the loops over the sums run to 4, not to n, so that compilers unroll them and keep the sums in registers:
+        // clang puts an array indexed by a loop of unknown length in memory, slow on CUDA)
         OfxsGPUFF s[4];
         for (int c = 0; c < 4; ++c) {
             s[c] = ofxsGPUMakeFF(0.f, 0.f);
@@ -242,14 +244,16 @@ OFXS_GPU_KERNEL(cimgBlurGPUSum)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
         for (int k = 0; k <= 2 * r; ++k, i += step) {
             const OfxsGPUWeight w = weights[k];
             const OfxsGPUFF wf = ofxsGPUMakeFF(w.hi, w.lo);
-            for (int c = 0; c < n; ++c) {
-                s[c] = cimgBlurGPUFFMulAdd( s[c], wf, ofxsGPUMakeFF(src[i + c], 0.f) );
+            for (int c = 0; c < 4; ++c) {
+                if (c < n) {
+                    s[c] = cimgBlurGPUFFMulAdd( s[c], wf, ofxsGPUMakeFF(src[i + c], 0.f) );
+                }
             }
         }
         const int o32 = (y - p->dstDesc.y1) * p->dstDesc.rowStride + (x - p->dstDesc.x1) * n;
-        for (int c = 0; c < n; ++c) {
+        for (int c = 0; c < 4; ++c) {
             OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
-            if ( !( (p->procMask >> c) & 1 ) || cimgBlurGPUFastResult(s[c], p->scaleUp, &v) ) {
+            if ( (c < n) && ( !( (p->procMask >> c) & 1 ) || cimgBlurGPUFastResult(s[c], p->scaleUp, &v) ) ) {
                 dst[o32 + c] = ( (p->procMask >> c) & 1 ) ? ofxsGPUFFToFloat(v) : 0.f;
                 done |= 1 << c;
             }
@@ -337,14 +341,16 @@ OFXS_GPU_KERNEL(cimgBlurGPUBlurReduced)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParam
         for (int k = 0; k <= 2 * r; ++k, i += step) {
             const OfxsGPUWeight w = weights[k];
             const OfxsGPUFF wf = ofxsGPUMakeFF(w.hi, w.lo);
-            for (int c = 0; c < n; ++c) {
-                s[c] = cimgBlurGPUFFMulAdd( s[c], wf, ofxsGPUMakeFF(srcHi[i + c], srcLo[i + c]) );
+            for (int c = 0; c < 4; ++c) {
+                if (c < n) {
+                    s[c] = cimgBlurGPUFFMulAdd( s[c], wf, ofxsGPUMakeFF(srcHi[i + c], srcLo[i + c]) );
+                }
             }
         }
         const int o32 = (y - p->dstDesc.y1) * p->dstDesc.rowStride + (x - p->dstDesc.x1) * n;
-        for (int c = 0; c < n; ++c) {
+        for (int c = 0; c < 4; ++c) {
             OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
-            if ( !( (p->procMask >> c) & 1 ) || cimgBlurGPUFastResult(s[c], p->scaleUp, &v) ) {
+            if ( (c < n) && ( !( (p->procMask >> c) & 1 ) || cimgBlurGPUFastResult(s[c], p->scaleUp, &v) ) ) {
                 dstHi[o32 + c] = v.hi;
                 dstLo[o32 + c] = v.lo;
                 done |= 1 << c;
