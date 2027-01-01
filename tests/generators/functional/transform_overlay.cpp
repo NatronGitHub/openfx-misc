@@ -17,8 +17,8 @@
  * along with openfx-misc.  If not, see <http://www.gnu.org/licenses/gpl-2.0.html>
  * ***** END LICENSE BLOCK ***** */
 
-// functional_generators_transform_{drawsuite,natron,opengl}: when SectorStar shows the handles of its
-// transform, on the host of tests/common/OverlayHost.h. The plug-in is loaded from the build tree.
+// functional_generators_transform_{drawsuite,natron,opengl}: when SectorStar and NoiseOFX show the handles of their
+// transform, on the host of tests/common/OverlayHost.h. The plug-ins are loaded from the build tree.
 //
 // Usage: functional_generators_transform PLUGIN_DIRECTORY drawsuite|natron|opengl
 // - natron: the transform is on a page, and its handles are shown while the page is enabled: Natron enables the page of the
@@ -26,7 +26,8 @@
 // - drawsuite, opengl: the transform is in a group, folded at first. Its handles follow the folds that the host tells of,
 //   and Show Interact, for a host that tells of none. With opengl, no OpenGL context is current: nothing is drawn, and the
 //   pen tells whether the handles are there.
-// In all of them, the handles of the area don't depend on it.
+// In all of them, the handles of the area (and of NoiseOFX's ramp) don't depend on it. NoiseOFX's color is on a page or in
+// a group too.
 //
 // Prints one line per failed check, then the summary line, and exits with 0 if all passed.
 
@@ -39,11 +40,28 @@
 
 namespace {
 using SxCheck::check;
-using OverlayHost::Effect;
 using OverlayHost::Plugin;
+
+// Counts how many times the plug-in clears its message
+class Effect
+    : public OverlayHost::Effect
+{
+public:
+    using OverlayHost::Effect::Effect;
+    OfxStatus clearPersistentMessage() override
+    {
+        ++clears;
+
+        return OverlayHost::Effect::clearPersistentMessage();
+    }
+
+    int clears = 0;
+};
+
 typedef OverlayHost::Session<Effect> Session;
 
 const char* const kSectorStar = "net.sf.openfx.SectorStar";
+const char* const kNoise = "net.sf.openfx.NoisePlugin";
 const char* const kPage = "transformPage";
 const char* const kGroup = "transformGroup";
 const char* const kShowInteract = "transformInteractOpen";
@@ -87,19 +105,71 @@ checkTransform(const Session& s,
     check(drags(s, s.at("transformCenter"), "transformTranslate") == shown, when + (shown ? ": the pen moves them" : ": the pen moves nothing"));
 }
 
-// The handles of the area, with those of the transform hidden
+// The handles of the area, and of the ramp of NoiseOFX, with those of the transform hidden
 void
-checkOthers(const Session& s)
+checkOthers(const Session& s,
+            bool noise)
 {
     s.param<MyHost::MyChoiceInstance>("extent").set(1); // Size
     s.changed("extent");
     s.point("bottomLeft").set(200., 150.);
     s.point("size").set(300., 200.);
     check(drags(s, {200., 150.}, "bottomLeft"), "the area's handles, without the transform's");
+    if (noise) {
+        s.param<MyHost::MyChoiceInstance>("ramp").set(1); // Linear
+        s.point("p0").set(600., 500.);
+        check(drags(s, {600., 500.}, "p0"), "the ramp's handles, without the transform's");
+    }
+}
+
+// The params of NoiseOFX's color: on a page in Natron, in a group, unfolded at first, in the other hosts
+void
+checkColor(const Session& s,
+           bool page)
+{
+    check( (s.effect->getParam("colorPage") != nullptr) == page && (s.effect->getParam("colorGroup") == nullptr) == page,
+           page ? "a page for the color, no group" : "a group for the color, no page" );
+    if (!page) {
+        check(property(s, "colorGroup", kOfxParamPropGroupOpen) == 1, "the color's group is unfolded at first");
+    }
+    for (const char* name : {"ramp", "color", "p1", "color0", "p0"}) {
+        const std::string parent = s.effect->getParam(name)->getProperties().getStringProperty(kOfxParamPropParent);
+        check(parent == (page ? "" : "colorGroup"), std::string(name) + ": in the color's group, if there is one");
+        if ( page && s.effect->getParam("colorPage") ) {
+            const auto& props = s.effect->getParam("colorPage")->getProperties();
+            bool found = false;
+            for (int i = 0; i < props.getDimension(kOfxParamPropPageChild); ++i) {
+                found = found || (props.getStringProperty(kOfxParamPropPageChild, i) == name);
+            }
+            check(found, std::string(name) + ": on the color's page");
+        }
+    }
+}
+
+// The error of NoiseOFX's last render (a missing mask channel) stays when a tab or a group opens or closes, which renders
+// nothing, and a param that may fix it clears it
+void
+checkClears(const Session& s,
+            bool noise,
+            const std::vector<std::string>& pagesAndGroups)
+{
+    if (!noise) {
+        return;
+    }
+    s.effect->clears = 0;
+    for (const std::string& name : pagesAndGroups) {
+        s.changed(name);
+        s.changed(name);
+    }
+    s.changed(kShowInteract);
+    check(s.effect->clears == 0, "a tab, a group or Show Interact doesn't clear the error message");
+    s.changed("maskInvert");
+    check(s.effect->clears > 0, "the params of the mask do");
 }
 
 void
-testPage(const Session& s)
+testPage(const Session& s,
+         bool noise)
 {
     check(s.effect->getParam(kGroup) == nullptr, "no group");
     if ( !s.effect->getParam(kPage) ) {
@@ -150,11 +220,13 @@ testPage(const Session& s)
         }
     }
     openTab(false);
-    checkOthers(s);
+    checkClears(s, noise, {"Controls", kPage, "colorPage"});
+    checkOthers(s, noise);
 }
 
 void
 testGroup(Session& s,
+          bool noise,
           bool draws)
 {
     check(s.effect->getParam(kPage) == nullptr, "no page");
@@ -202,6 +274,7 @@ testGroup(Session& s,
     checkTransform(s, draws, true, "Show Interact checked");
     s.set(kShowInteract, false);
     checkTransform(s, draws, false, "Show Interact unchecked");
+    checkClears(s, noise, {kGroup, "colorGroup", "Controls"});
     // a host that restores the folds of a project, and says so: the next change is a fold
     reload(true);
     checkTransform(s, draws, true, "loaded unfolded");
@@ -215,7 +288,7 @@ testGroup(Session& s,
     checkTransform(s, draws, true, "loaded, then unfolded");
     s.changed(kGroup);
     checkTransform(s, draws, false, "loaded, unfolded, then folded");
-    checkOthers(s);
+    checkOthers(s, noise);
 }
 } // namespace
 
@@ -231,14 +304,18 @@ main(int argc,
         return 2;
     }
     int status = 0;
-    for (const char* id : {kSectorStar}) {
+    for (const char* id : {kSectorStar, kNoise}) {
+        const bool noise = (id == kNoise);
         std::printf("%s\n", id);
         status |= OverlayHost::run<Effect>("functional_generators_transform_" + mode, hostMode, argv[1], id, [&](Plugin* plugin) {
             Session s(plugin);
+            if (noise) {
+                checkColor(s, hostMode == OverlayHost::eModeNatron);
+            }
             if (hostMode == OverlayHost::eModeNatron) {
-                testPage(s);
+                testPage(s, noise);
             } else {
-                testGroup(s, hostMode != OverlayHost::eModeOpenGL);
+                testGroup(s, noise, hostMode != OverlayHost::eModeOpenGL);
             }
         });
     }

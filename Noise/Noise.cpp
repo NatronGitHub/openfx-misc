@@ -230,9 +230,6 @@ enum NoiseTypeEnum
 #define kParamGammaHint "The output is the noise raised to the power 1/gamma. Values that are not positive are left as they are. A gamma of 0 makes the output 1 where the noise is at least 1, and 0 elsewhere."
 #define kParamGammaDefault 0.5
 
-#define kParamTransformGroup "transformGroup"
-#define kParamTransformGroupLabel "Transform"
-
 // the transform's Invert (the compositing Invert is kParamInvert)
 #define kParamInvertMatrix "invertMatrix"
 
@@ -246,6 +243,9 @@ enum NoiseTypeEnum
 #define kParamYRotateHint "Rotation of the image plane in the 3D noise about the Y axis, in degrees."
 #define kParamYRotateDefault 30.
 
+// the color: a page (a tab) in Natron, a group in the other hosts
+#define kPageColor "colorPage"
+#define kPageColorHint "The color of the noise, or its gradient between two points."
 #define kParamColorGroup "colorGroup"
 #define kParamColorGroupLabel "Color"
 
@@ -708,6 +708,7 @@ private:
     DoubleParam* _skewY = NULL;
     ChoiceParam* _skewOrder = NULL;
     Double2DParam* _center = NULL;
+    TransformGroupFolds _transformGroupFolds{*this};
     BooleanParam* _invertMatrix = NULL;
     DoubleParam* _xRotate = NULL;
     DoubleParam* _yRotate = NULL;
@@ -1187,10 +1188,15 @@ void
 NoisePlugin::changedParam(const InstanceChangedArgs &args,
                           const std::string &paramName)
 {
-    clearPersistentMessage(); // a missing mask channel (setupAndProcess) may be fixed
+    // a missing mask channel (setupAndProcess) may be fixed, but not by a change that renders nothing: a tab or a group that
+    // opens or closes, or the handles shown or hidden
+    const ParamTypeEnum type = getParamType(paramName);
+    if ( (type != ePageParam) && (type != eGroupParam) && (paramName != kParamTransformInteractOpen) ) {
+        clearPersistentMessage();
+    }
     if (paramName == kParamTransformResetCenter) {
         _center->setValue(0., 0.);
-    } else {
+    } else if ( !_transformGroupFolds.changedParam(args, paramName) ) {
         GeneratorPlugin::changedParam(args, paramName);
     }
 }
@@ -1247,8 +1253,8 @@ public:
 
 // The generator's area handles (with Extent Size), the transform's handles and the ramp points: each
 // event goes to the ramp, then the transform, then the area; they are drawn in the reverse order.
-// At the defaults the transform's Center sits on the area's Bottom Left and takes the click first, on
-// purpose: the other order would hide the Center instead.
+// At the defaults the transform's Center, while its tab or group is open, sits on the area's Bottom Left
+// and takes the click first, on purpose: the other order would hide the Center instead.
 class NoiseInteract
     : public GeneratorInteract
 {
@@ -1443,7 +1449,9 @@ definePoint(ImageEffectDescriptor &desc,
     param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX);
     param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
     param->setUseHostNativeOverlayHandle(false); // the overlay draws the points
-    param->setParent(*group);
+    if (group) {
+        param->setParent(*group);
+    }
     if (page) {
         page->addChild(*param);
     }
@@ -1464,7 +1472,9 @@ defineColor(ImageEffectDescriptor &desc,
     param->setDefault(def, def, def, def);
     param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
     param->setDisplayRange(0, 0, 0, 0, 1, 1, 1, 1);
-    param->setParent(*group);
+    if (group) {
+        param->setParent(*group);
+    }
     if (page) {
         page->addChild(*param);
     }
@@ -1616,13 +1626,7 @@ NoisePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineDouble(desc, page, NULL, kParamGamma, kParamGammaLabel, kParamGammaHint, kParamGammaDefault, 0., 1., 0.);
 
     // the 2D transform, then the 3D rotation of the image plane
-    GroupParamDescriptor* group = desc.defineGroupParam(kParamTransformGroup);
-    group->setLabel(kParamTransformGroupLabel);
-    group->setOpen(true);
-    if (page) {
-        page->addChild(*group);
-    }
-    ofxsTransformDescribeParams(desc, page, group, /*isOpen=*/ true, /*oldParams=*/ false, /*hasAmount=*/ false, /*noTranslate=*/ false);
+    const TransformPageDescriptor transform = ofxsTransformDescribePage(desc, page, /*oldParams=*/ false, /*hasAmount=*/ false, /*noTranslate=*/ false);
     {
         // the reference's center defaults to the origin (in canonical coordinates on every host),
         // not to the middle of the image
@@ -1640,18 +1644,26 @@ NoisePluginFactory::describeInContext(ImageEffectDescriptor &desc,
             reset->setHint("Reset the center to the origin, its default.");
         }
     }
-    defineBoolean(desc, page, group, kParamInvertMatrix, kParamTransform3x3InvertLabel, kParamTransform3x3InvertHint, false);
-    defineDouble(desc, page, group, kParamXRotate, kParamXRotateLabel, kParamXRotateHint, kParamXRotateDefault, 0., 90.);
-    defineDouble(desc, page, group, kParamYRotate, kParamYRotateLabel, kParamYRotateHint, kParamYRotateDefault, 0., 90.);
+    defineBoolean(desc, transform.page, transform.group, kParamInvertMatrix, kParamTransform3x3InvertLabel, kParamTransform3x3InvertHint, false);
+    defineDouble(desc, transform.page, transform.group, kParamXRotate, kParamXRotateLabel, kParamXRotateHint, kParamXRotateDefault, 0., 90.);
+    defineDouble(desc, transform.page, transform.group, kParamYRotate, kParamYRotateLabel, kParamYRotateHint, kParamYRotateDefault, 0., 90.);
 
     generatorDescribeArea(page, desc);
 
     // the color
-    GroupParamDescriptor* colorGroup = desc.defineGroupParam(kParamColorGroup);
-    colorGroup->setLabel(kParamColorGroupLabel);
-    colorGroup->setOpen(true);
-    if (page) {
-        page->addChild(*colorGroup);
+    PageParamDescriptor* colorPage = page;
+    GroupParamDescriptor* colorGroup = NULL;
+    if (getImageEffectHostDescription()->isNatron) {
+        colorPage = desc.definePageParam(kPageColor);
+        colorPage->setLabel(kParamColorGroupLabel);
+        colorPage->setHint(kPageColorHint);
+    } else {
+        colorGroup = desc.defineGroupParam(kParamColorGroup);
+        colorGroup->setLabel(kParamColorGroupLabel);
+        colorGroup->setOpen(true);
+        if (page) {
+            page->addChild(*colorGroup);
+        }
     }
     {
         ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamRamp);
@@ -1668,15 +1680,17 @@ NoisePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         assert(param->getNOptions() == eRampSmooth);
         param->appendOption(kParamRampOptionSmooth);
         param->setDefault( (int)eRampNone );
-        param->setParent(*colorGroup);
-        if (page) {
-            page->addChild(*param);
+        if (colorGroup) {
+            param->setParent(*colorGroup);
+        }
+        if (colorPage) {
+            colorPage->addChild(*param);
         }
     }
-    defineColor(desc, page, colorGroup, kParamColor, kParamColorLabel, kParamColorHint, 1.);
-    definePoint(desc, page, colorGroup, kParamPoint1, kParamPoint1Label, kParamPoint1Hint, kParamPoint1Default);
-    defineColor(desc, page, colorGroup, kParamColor0, kParamColor0Label, kParamColor0Hint, 0.);
-    definePoint(desc, page, colorGroup, kParamPoint0, kParamPoint0Label, kParamPoint0Hint, kParamPoint0Default);
+    defineColor(desc, colorPage, colorGroup, kParamColor, kParamColorLabel, kParamColorHint, 1.);
+    definePoint(desc, colorPage, colorGroup, kParamPoint1, kParamPoint1Label, kParamPoint1Hint, kParamPoint1Default);
+    defineColor(desc, colorPage, colorGroup, kParamColor0, kParamColor0Label, kParamColor0Hint, 0.);
+    definePoint(desc, colorPage, colorGroup, kParamPoint0, kParamPoint0Label, kParamPoint0Hint, kParamPoint0Default);
 
     generatorDescribeFrameRange(page, desc, context, kFrameRangeDefault);
     generatorDescribeEnd(page, desc);

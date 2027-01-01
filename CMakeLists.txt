@@ -861,8 +861,8 @@ if(BUILD_TESTING AND BUILD_MISC)
 endif()
 
 ########################################################################
-# functional_generators_transform_* (ctest, BUILD_TESTING, OFX_BUILD_HOSTDEMO): when SectorStar shows the
-# handles of its transform (its tab in Natron, its group in the other hosts), on the host of the tests above.
+# functional_generators_transform_* (ctest, BUILD_TESTING, OFX_BUILD_HOSTDEMO): when SectorStar and NoiseOFX show the
+# handles of their transform (its tab in Natron, its group in the other hosts), on the host of the tests above.
 ########################################################################
 if(BUILD_TESTING AND BUILD_MISC AND OFX_BUILD_HOSTDEMO)
   ofxmisc_overlay_host_test(functional_generators_transform functional_generators_transform
