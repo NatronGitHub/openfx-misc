@@ -28,8 +28,6 @@
 #include <vector>
 #include <limits>
 
-#include <atomic>
-
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 
@@ -112,8 +110,6 @@ enum FilterErodeFilterEnum
 constexpr double kFilterErodeSupportQuadraticGaussian = 1.5;
 // the value at 0 of the quadratic B-spline (its weights are divided by it, to be 1 at the centre)
 constexpr double kFilterErodeQuadraticCentre = 0.75;
-// filterErodePass() runs in parallel (OpenMP, as CImg) when the image has at least this many pixels
-[[maybe_unused]] constexpr int kFilterErodeParallelPixels = 4096;
 
 enum class FilterErodeAxis { eX, eY };
 enum class FilterErodeOperation { eErode, eDilate };
@@ -177,44 +173,34 @@ filterErodePass(cimg_library::CImg<cimgpix_t>& img,
     const int lines = linesPerChannel * img.spectrum();
     const std::ptrdiff_t step = alongX ? 1 : img.width(); // between two pixels of a line
     const std::ptrdiff_t lineStep = alongX ? img.width() : 1; // between two lines of a channel
-    std::atomic<bool> aborted(false);
-    cimg_pragma_openmp(parallel if ( (int)img.size() >= kFilterErodeParallelPixels ))
-    {
-        std::vector<cimgpix_t> line(n); // a copy of the line being filtered, one per thread
-        cimg_pragma_openmp(for)
-        for (int l = 0; l < lines; ++l) {
-            if ( aborted || cimgRenderAborted() ) {
-                aborted = true;
-                continue; // a loop of an OpenMP for cannot be left early
-            }
-            cimgpix_t* const p = img.data(0, 0, 0, l / linesPerChannel) + (l % linesPerChannel) * lineStep;
-            for (int i = 0; i < n; ++i) {
-                line[i] = p[i * step];
-            }
-            for (int i = 0; i < n; ++i) {
-                double best = 0.;
-                bool found = false;
-                for (int k = -radius; k <= radius; ++k) {
-                    const double wk = w[k + radius];
-                    if (wk <= 0.) {
-                        continue;
-                    }
-                    const double v = line[(std::min)( (std::max)(i + k, 0), n - 1 )];
-                    const double t = (wk >= 1.) ? v : (erode ? 1. - wk * (1. - v) : wk * v);
-                    if ( std::isnan(t) ) {
-                        continue;
-                    }
-                    if ( !found || (erode ? (t < best) : (t > best)) ) {
-                        best = t;
-                        found = true;
-                    }
-                }
-                p[i * step] = found ? (cimgpix_t)best : std::numeric_limits<cimgpix_t>::quiet_NaN();
-            }
-        }
-    }
 
-    return !aborted;
+    // line: a copy of the line being filtered
+    return cimgForEachLine(lines, img.size(), n, [&](int l, std::vector<cimgpix_t>& line) {
+        cimgpix_t* const p = img.data(0, 0, 0, l / linesPerChannel) + (l % linesPerChannel) * lineStep;
+        for (int i = 0; i < n; ++i) {
+            line[i] = p[i * step];
+        }
+        for (int i = 0; i < n; ++i) {
+            double best = 0.;
+            bool found = false;
+            for (int k = -radius; k <= radius; ++k) {
+                const double wk = w[k + radius];
+                if (wk <= 0.) {
+                    continue;
+                }
+                const double v = line[(std::min)( (std::max)(i + k, 0), n - 1 )];
+                const double t = (wk >= 1.) ? v : (erode ? 1. - wk * (1. - v) : wk * v);
+                if ( std::isnan(t) ) {
+                    continue;
+                }
+                if ( !found || (erode ? (t < best) : (t > best)) ) {
+                    best = t;
+                    found = true;
+                }
+            }
+            p[i * step] = found ? (cimgpix_t)best : std::numeric_limits<cimgpix_t>::quiet_NaN();
+        }
+    });
 }
 
 struct CImgFilterErodeParams
