@@ -15,11 +15,13 @@ HostSupport Python bindings, -DOFX_PYTHON_BINDINGS=ON, on PYTHONPATH):
 - the first line number in the log of an error is that of the user's source, in each language;
 - an input that a user selects for a channel of a tab holds at the next render, without a compilation, and a buffer that
   reads itself is an error until another input is selected;
-- an OpenGL render, with a buffer or not, leaves the host's OpenGL state, and the parameters of its textures, as they were.
+- an OpenGL render, with a buffer or not, leaves the host's OpenGL state, and the parameters of its textures, as they were;
+- an Alpha output is the shader's alpha, with 0 in the other channels of an OpenGL texture (a buffer keeps them).
 Each case renders with OpenGL, and on the CPU if the plug-in can (the OSMesa Shadertoy). No reference host is needed:
 the test is skipped without ofxh, an OpenGL context for it, or the plug-in.
 """
 
+import contextlib
 import glob
 import os
 import re
@@ -99,12 +101,13 @@ def new_instance(ofxh):
     image = np.ascontiguousarray(image.repeat(8, axis=0).repeat(8, axis=1))
 
     class Clip(ofxh.ClipInstance):
-        def __init__(self, connected):
+        def __init__(self, connected, components):
             super().__init__()
             self.is_input = connected
+            self.pixels = image if components == "rgba" else image[:, :, 3:].copy()
             if connected:
                 self.unmapped_bit_depth = "float"
-                self.unmapped_components = "rgba"
+                self.unmapped_components = components
 
         @property
         def connected(self):
@@ -118,17 +121,18 @@ def new_instance(ofxh):
         def get_image(self, time, view, bounds, plane="Colour"):
             if not self.is_input:
                 return super().get_image(time, view, bounds, plane)
-            return ofxh.ImageData(image, (0, 0, W, H))
+            return ofxh.ImageData(self.pixels, (0, 0, W, H))
 
     class Instance(ofxh.ImageEffectInstance):
-        def __init__(self):
+        def __init__(self, components):
             super().__init__()
+            self.components = components  # of iChannel0
             self.project_size = self.project_extent = (W, H)
             self.project_pixel_aspect_ratio = 1.
             self.error = None  # the persistent message
 
         def new_clip_instance(self, desc, index):
-            return Clip(desc.name == "iChannel0")
+            return Clip(desc.name == "iChannel0", self.components)
 
         def persistent_message(self, message_type, message_id, text):
             self.error = text
@@ -138,8 +142,8 @@ def new_instance(ofxh):
 
     instances = []
 
-    def new():
-        inst = ofxh.create_instance(ofxh.get_plugin(PLUGIN), "general", Instance())
+    def new(components="rgba"):
+        inst = ofxh.create_instance(ofxh.get_plugin(PLUGIN), "general", Instance(components))
         instances.append(inst)
         check(ofxh, inst.create_instance_action())
         check(ofxh, inst.get_clip_preferences_action())
@@ -414,6 +418,24 @@ def test_host_state(ofxh, host_state, new_instance, language, source):
     with host_state.watch():
         assert render(ofxh, inst, True, ERROR, language) is None
     assert host_state.renders == 1 and not host_state.errors
+
+
+@pytest.mark.parametrize("language", [WEBGL1, WEBGL2])
+@pytest.mark.parametrize("buffer", [False, True])
+def test_alpha_output(ofxh, host_state, new_instance, renderers, language, buffer):
+    color = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0.125, 0.25, 0.5, 0.75); }"
+    for gpu in renderers:
+        for components, expected in (("alpha", (0., 0., 0., 0.75)), ("rgba", (0.125, 0.25, 0.5, 0.75))):
+            inst = new_instance(components)
+            if buffer:  # (Image moves the channels of Buffer A, so that the alpha is its red)
+                edit(inst, "bufferASource", color.replace("0.125, 0.25, 0.5, 0.75", "0.75, 0.125, 0.25, 0.5"))
+                edit(inst, "inputSource1", 4)
+            source = "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel1, p / iResolution.xy).gbar; }"
+            with host_state.watch() if host_state else contextlib.nullcontext():
+                image = render(ofxh, inst, gpu, source if buffer else color, language)
+            np.testing.assert_allclose(image[0, 0], expected[3:] if components == "alpha" else expected, atol=1e-6)
+            if gpu and host_state:
+                assert host_state.pixel == pytest.approx(expected, abs=1e-6)
 
 
 def test_instances_in_turn(ofxh, new_instance, renderers):

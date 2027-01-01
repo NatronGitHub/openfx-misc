@@ -2391,6 +2391,12 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 
 #ifdef USE_OSMESA
         glPushAttrib(GL_ALL_ATTRIB_BITS); // (with OpenGL, OGLRender does it)
+#else
+        if ( !isBuffer && (dstComponents == OFX::ePixelComponentAlpha) ) {
+            // The value of an Alpha image is in the alpha channel of its texture, which the host may give to another
+            // effect as it is: the other channels stay 0. (OGLRender cleared them, and restores the mask)
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+        }
 #endif
         glDisable(GL_BLEND);
 # ifdef USE_DEPTH
