@@ -72,6 +72,9 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   renders, rendered in turn, with OpenGL (and on the CPU with the OSMesa
   Shadertoy), and the host's OpenGL state before and after a render
   (`host_gl_state.py`); skipped without `ofxh` or an OpenGL context.
+- `test_cimg_gpu_message.py`: on the same `ofxh` host, without a reference: a
+  good render of a CImg filter clears the error of an earlier one, on the CPU
+  and with each GPU API that `ofxh` was built with; skipped without `ofxh`.
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label

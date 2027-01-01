@@ -113,8 +113,8 @@ on:
       - .gitignore
       # the tests against the reference host and in Resolve, run locally only (the Ubuntu job, and the
       # changes job when that job is skipped, collect tests/nuke without running it); except the files
-      # of test_sampler.py, test_gridwarp_host.py and test_shadertoy_host.py, which the Ubuntu job runs
-      # (the tests, their data, and the configuration that pytest loads with them; harness.py and cases/, which conftest.py
+      # of test_sampler.py, test_gridwarp_host.py, test_shadertoy_host.py and test_cimg_gpu_message.py,
+      # which the Ubuntu job runs (the tests, their data, and the configuration that pytest loads with them; harness.py and cases/, which conftest.py
       # imports, are checked by the collection). Pull requests and merge groups rely on the changes
       # job's NOT_IGNORED for those files; GitHub documents the ! re-inclusion for paths, not for
       # paths-ignore, so these ! lines are a best effort for the pushes after a merge.
@@ -122,6 +122,7 @@ on:
       - '!tests/nuke/test_sampler.py'
       - '!tests/nuke/test_gridwarp_host.py'
       - '!tests/nuke/test_shadertoy_host.py'
+      - '!tests/nuke/test_cimg_gpu_message.py'
       - '!tests/nuke/host_gl_state.py'
       - '!tests/nuke/sampler/**'
       - '!tests/nuke/conftest.py'
@@ -263,10 +264,10 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           CI_SKIP: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
           # the push trigger's paths-ignore, as one extended regular expression on the whole path, and
-          # its exceptions (the !patterns: the files of test_sampler.py, test_gridwarp_host.py and
-          # test_shadertoy_host.py, which the Ubuntu job runs) as another
+          # its exceptions (the !patterns: the files of test_sampler.py, test_gridwarp_host.py,
+          # test_shadertoy_host.py and test_cimg_gpu_message.py, which the Ubuntu job runs) as another
           IGNORED: '^(Documentation/.*|.*\.md|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/release-python-requirements\.txt)$'
-          NOT_IGNORED: '^tests/nuke/(test_sampler\.py|test_gridwarp_host\.py|test_shadertoy_host\.py|host_gl_state\.py|sampler/.*|conftest\.py|pytest\.ini)$'
+          NOT_IGNORED: '^tests/nuke/(test_sampler\.py|test_gridwarp_host\.py|test_shadertoy_host\.py|test_cimg_gpu_message\.py|host_gl_state\.py|sampler/.*|conftest\.py|pytest\.ini)$'
         run: |
           files="$RUNNER_TEMP/changed-files"
           raw="$RUNNER_TEMP/changed-raw"
@@ -576,20 +577,21 @@ jobs:
         # functional_grain_analyze_hostdemo), about 20 s;
         # GodRays' kernels against its CPU passes (functional_godrays_gpu_kernels), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
-      - name: Tests on openfx's ofxh module (tests/nuke/test_sampler.py, test_gridwarp_host.py, test_shadertoy_host.py)
+      - name: Tests on openfx's ofxh module (tests/nuke/test_sampler.py, test_gridwarp_host.py, test_shadertoy_host.py, test_cimg_gpu_message.py)
         # the Samples curves, Sampler's only output, which no render shows, against the reference
         # host's measured values (tests/nuke/sampler/reference.json, so no reference host is
         # needed), and its functional cases (depths, Alpha, an infinite RoD, a reload); its strict
         # xfails stay xfail. GridWarp's transition context, draft tiles and render rules, which
-        # hostDemo can't run. Shadertoy's instances whose language changes between OpenGL renders. Every
+        # hostDemo can't run. Shadertoy's instances whose language changes between OpenGL renders. The
+        # message of a CImg filter after a good render, on the CPU and with OpenCL (on PoCL). Every
         # case must run: a skip (no ofxh module, no OpenGL context, a plug-in not installed) fails.
         run: |
           set -eo pipefail
           PYTHONPATH="$PWD/build/openfx/HostSupport/python" python3 -m pytest -p no:cacheprovider -rsxX \
               tests/nuke/test_sampler.py tests/nuke/test_gridwarp_host.py tests/nuke/test_shadertoy_host.py \
-              --ofx-prefix install | tee sampler.log
+              tests/nuke/test_cimg_gpu_message.py --ofx-prefix install | tee sampler.log
           if grep -qE '^SKIPPED|[0-9]+ skipped' sampler.log; then
-              echo "::error::tests/nuke/test_sampler.py, test_gridwarp_host.py or test_shadertoy_host.py skipped cases (see above)"; exit 1
+              echo "::error::tests/nuke/test_sampler.py, test_gridwarp_host.py, test_shadertoy_host.py or test_cimg_gpu_message.py skipped cases (see above)"; exit 1
           fi
       - name: Load test
         run: .github/tools/loadtest.sh install
