@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""functional_lensdistortion_detect: Detect and Find Lines of LensDistortion's analysis, through the plug-in, in hostDemo.
+"""functional_lensdistortion_detect: Detect, Find Lines and Snap to Edge of LensDistortion, through the plug-in, in hostDemo.
 
 Usage: hostdemo_detect.py HOSTDEMO PLUGIN_DIRECTORY WORK_DIRECTORY
 
 Draws charts and a street with straight edges, in linear light, and lets LensDistortion distort them with a known lens.
 The result goes to a new instance as its Source, where Detect then Solve, or Find Lines, must find the lens: its STMap is
-compared with that of the known one. The other cases are the frames that are read, a byte image, the lines that are
+compared with that of the known one. Lines along the walls and the roofs of the street, clicked with an error of a pixel,
+must give a better lens after Snap to Edge than before. The other cases are the frames that are read, a byte image, the lines that are
 replaced or kept, and the errors, which must leave the parameters as they were.
 
 Prints one line per measurement and one per failed check, and exits with 0 if all passed.
@@ -25,6 +26,10 @@ W, H = 720, 576
 LENS = {"k1": [-0.1], "k2": [0.02], "center": [0.04, -0.03]}
 HAND = " F 0 H 3 10 20.5 30 40 50 60"  # a line drawn by hand on the frame 0, ignored by Solve for its error alone
 CHARTS = {"checkerboard": 0, "dots": 1, "lines": 2}
+PAR = 768. / W  # the pixel aspect ratio of hostDemo's default format
+HORIZON = 190.
+# left, right, their heights on the left and on the right above the horizon, the shade
+BUILDINGS = ((15., 250., 350., 240., 0.12), (262., 455., 190., 180., 0.45), (470., 708., 230., 345., 0.2))
 
 Image = list[array.array]  # rows of one channel, from the bottom
 
@@ -52,6 +57,12 @@ def chart(kind: str) -> Image:
     return rows
 
 
+def on_facade(building: tuple[float, ...], s: float, t: float) -> tuple[float, float]:
+    """A position in the street: s goes from 0 on the left of the building to 1 on its right, and t from 0 to 1 at its roof."""
+    x1, x2, h1, h2 = building[:4]
+    return x1 + s * (x2 - x1), HORIZON + (h1 + s * (h2 - h1)) * (1.4 * t - 0.4)
+
+
 def street() -> Image:
     """Buildings in perspective with their windows, round trees and clouds, and grain."""
     rows = [array.array("f", [0.3 + 0.5 * y / H] * W) for y in range(H)]
@@ -77,11 +88,11 @@ def street() -> Image:
 
     for _ in range(8):
         disk(rng.uniform(0., W), rng.uniform(470., H), rng.uniform(15., 40.), 0.9)
-    # left, right, their heights on the left and on the right above the horizon, the shade
-    horizon = 190.
-    for x1, x2, h1, h2, shade in ((15., 250., 350., 240., 0.12), (262., 455., 190., 180., 0.45), (470., 708., 230., 345., 0.2)):
+    for building in BUILDINGS:
+        shade = building[4]
+
         def at(s: float, t: float) -> tuple[float, float]:
-            return x1 + s * (x2 - x1), horizon + (h1 + s * (h2 - h1)) * (1.4 * t - 0.4)
+            return on_facade(building, s, t)
         quad([at(0., 0.), at(1., 0.), at(1., 1.), at(0., 1.)], shade)
         for i in range(4):  # rows of windows, as long as the building
             quad([at(0.06, 0.18 + 0.2 * i), at(0.94, 0.18 + 0.2 * i), at(0.94, 0.29 + 0.2 * i), at(0.06, 0.29 + 0.2 * i)],
@@ -145,18 +156,21 @@ class Test:
         with open(out + ".json", encoding="utf-8") as f:
             return json.load(f)
 
+    def source_positions(self, name: str, lens: dict[str, list[float]]) -> list[tuple[float, float]]:
+        """The STMap of a lens: the position in the source, in pixels, of each pixel of the W x H corrected image."""
+        report = self.run(name, "ramp", ["-s", "outputMode=STMap"] + settings(lens))
+        output = report["renders"][0]["output"]
+        x1, y1, x2, y2 = output["bounds"]
+        self.check((x1, y1, x2, y2) == (0, 0, W, H), "%s: the bounds of the STMap: %r" % (name, output["bounds"]))
+        with open(output["files"][0], "rb") as f:
+            for _ in range(3):
+                f.readline()
+            data = struct.unpack("<%df" % (3 * (x2 - x1) * (y2 - y1)), f.read())
+        return [(data[i] * W, data[i + 1] * H) for i in range(0, len(data), 3)]
+
     def largest_distance(self, name: str, values: dict[str, list[float]]) -> float:
         """The largest distance between the STMaps of a lens and of LENS, in pixels of the source."""
-        maps = []
-        for suffix, lens in (("-true", LENS), ("-found", values)):
-            report = self.run(name + suffix, "ramp", ["-s", "outputMode=STMap"] + settings(lens))
-            output = report["renders"][0]["output"]
-            x1, y1, x2, y2 = output["bounds"]
-            with open(output["files"][0], "rb") as f:
-                for _ in range(3):
-                    f.readline()
-                data = struct.unpack("<%df" % (3 * (x2 - x1) * (y2 - y1)), f.read())
-            maps.append([(data[i] * W, data[i + 1] * H) for i in range(0, len(data), 3)])
+        maps = [self.source_positions(name + suffix, lens) for suffix, lens in (("-true", LENS), ("-found", values))]
         return max(math.hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(*maps) if 0. < a[0] < W and 0. < a[1] < H)
 
 
@@ -218,6 +232,30 @@ def main(argv: list[str]) -> int:
         progress = report["progress"]
         t.check(len(progress) == 1 and progress[0]["ends"] == 1, "%s: one progress bar, which ends: %r" % (name, progress))
 
+    # Lines along the walls, the roofs and the tops of the windows, as a user clicks them on the distorted image, with an
+    # error of a pixel along each axis: Snap to Edge makes the lens that Solve finds better. The walls are clicked above
+    # the trees, where they have an edge: a point without one stays, and its error then counts as much as before
+    position = t.source_positions("true", LENS)
+    rng = random.Random(0)
+    clicked = "1 F 0"
+    for building in BUILDINGS:
+        for ends in (((0., 0.42), (0., 0.97)), ((1., 0.42), (1., 0.97)), ((0.03, 1.), (0.97, 1.)),
+                     *(((0.08, 0.29 + 0.2 * i), (0.92, 0.29 + 0.2 * i)) for i in range(4))):
+            clicked += " H 7"
+            for i in range(7):
+                x, y = on_facade(building, *(a + i / 6. * (b - a) for a, b in zip(*ends)))
+                dx, dy = position[int(y) * W + int(x)]  # of the center of this pixel, which is at most 0.7 pixel away
+                dx, dy = dx + x - int(x) - 0.5, dy + y - int(y) - 0.5
+                clicked += " %.3f %.3f" % ((dx + rng.gauss(0., 1.)) * PAR, dy + rng.gauss(0., 1.))
+    distances = {}
+    for name, args in (("clicked", []), ("snapped", ["-s", "analysisSnap"])):
+        report = t.run(name + "-analysis", sources["street"], lens_format + ["-s", "analysisLines=" + clicked] + args + ["-s", "analysisSolve"])
+        params = values_of(report)
+        distances[name] = t.largest_distance(name, lens_of(params))
+        print("%s: %s; K1 %.4f, K2 %.4f, largest distance %.3f px" % (name, params["analysisResult"], params["k1"], params["k2"], distances[name]))
+        t.check(not messages_of(report), "%s: %r" % (name, messages_of(report)))
+    t.check(distances["snapped"] <= 1.5 and distances["clicked"] > 3., "Snap to Edge makes the lens better")
+
     # the frames 0, 3 and 6 of a source that ends at 8; their lines replace the detected ones only
     args = hand + ["-s", "analysisFrames=1", "-s", "analysisFrameStep=3", "-s", "analysisDetect"]
     once = values_of(t.run("frames", sources["checkerboard"] + "~0,8", args))
@@ -235,6 +273,8 @@ def main(argv: list[str]) -> int:
             ("wrong spacing", sources["checkerboard"], ["-s", "analysisSpacing=200", "-s", "analysisDetect"], "Detect: no chart found"),
             ("no edges", "ramp", ["-s", "analysisFindLines"], "Find Lines: not enough straight edges found"),
             ("no source", "none", ["-s", "analysisDetect"], "Detect: connect the source"),
+            ("no edge to snap to", "ramp", ["-s", "analysisSnap"], "Snap to Edge: no clear edge near the points"),
+            ("no source to snap to", "none", ["-s", "analysisSnap"], "Snap to Edge: connect the source"),
             ("no source for the lines", "none", ["-s", "analysisFindLines"], "Find Lines: connect the source"),
             ("empty source", "rod:0,0,0,0", ["-s", "analysisDetect"], "Detect: the source has no image")):
         report = t.run(name.replace(" ", "-"), source, hand + ["-s", "k1=0.01"] + args)

@@ -793,11 +793,115 @@ testDetect(Plugin* plugin,
     check(s.number("k1") == 0. && s.effect->messages == 0, "and the coefficients of straight edges are the defaults");
 
     s.setLines("damaged");
-    for (const char* button : {"analysisDetect", "analysisFindLines"}) {
+    for (const char* button : {"analysisDetect", "analysisFindLines", "analysisSnap"}) {
         s.effect->messages = 0;
         s.noStep(std::string(button) + " with damaged lines", [&] { s.press(button); });
         check(s.effect->messages == 1 && s.effect->lastMessage.find("damaged") != std::string::npos, "says why: " + s.effect->lastMessage);
     }
+}
+
+// Snap to Edge on the same checkerboard, whose sides are every 96 pixels: which points move, the undo step and Result
+void
+testSnap(Plugin* plugin,
+         const std::string& separator)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const double par = s.effect->getProjectPixelAspectRatio();
+    const auto line = [par](double time, const std::vector<OfxPointD>& pixels) {
+        Line l;
+        l.time = time;
+        for (const OfxPointD& p : pixels) {
+            l.points.push_back({p.x * par, p.y});
+        }
+
+        return l;
+    };
+    // along a side, in the middle of squares of the same colour, and in the middle of a row of squares
+    const std::vector<OfxPointD> nearSide = { {194., 144.}, {190.5, 336.}, {195., 528.} };
+    Lines before = { line(1., nearSide), line( 1., { {100., 240.}, {300., 240.}, {500., 240.} } ), line(1., nearSide), line(2., nearSide) };
+    before[2].detected = true;
+
+    s.effect->setSource("none");
+    s.sourceConnected();
+    s.setLines(before);
+    check(!s.enabled("analysisSnap"), "Snap to Edge is disabled without a source");
+    s.effect->setSource("checker:96");
+    s.sourceConnected();
+    check(s.enabled("analysisSnap"), "and enabled with one and lines");
+    s.setLines( Lines( 1, before[2]) );
+    check(!s.enabled("analysisSnap"), "but not with detected lines alone");
+    s.setLines(before);
+
+    const auto isSnapped = [&](const Line& l) {
+        return l.points.size() == 3 && std::all_of( l.points.begin(), l.points.end(), [&](const OfxPointD& p) { return std::fabs(p.x / par - 192.) < 0.02; } ) &&
+               std::fabs(l.points[0].y - 144.) < 0.2 && std::fabs(l.points[1].y - 336.) < 0.2 && std::fabs(l.points[2].y - 528.) < 0.2;
+    };
+    const auto isKept = [&](std::size_t l) { return hasPoints(s.lines()[l], before[l].points); };
+    s.effect->updates = 0;
+    s.effect->cancelAt = 1;
+    s.noStep("a cancelled Snap to Edge", [&] { s.press("analysisSnap"); });
+    s.effect->cancelAt = 0;
+    s.step("Snap to Edge", [&] { s.press("analysisSnap"); });
+    check(isSnapped(s.lines()[0]), "moves the points to the side of the squares: " + s.text("analysisLines"));
+    check(isKept(1) && isKept(2) && isKept(3), "but not those far from an edge, those of Detect or those of another frame");
+    check(s.text("analysisResult") == "Moved 3 of 6 points to an edge.", "Result: " + s.text("analysisResult"));
+    check(!s.enabled("analysisReject"), "the lines are not solved yet");
+    o.draw();
+    check(greenPoints(o) + redPoints(o) == 0, "so they have no error");
+
+    // an image at half the resolution
+    s.setLines(before);
+    const auto setScale = [&](double scale) {
+        o.renderScale = {scale, scale};
+        s.effect->setRenderState( o.renderScale, s.effect->getProjectPixelRect(o.renderScale), {} );
+    };
+    setScale(0.5);
+    s.press("analysisSnap");
+    setScale(1.);
+    s.effect->clearRenderState();
+    check(isSnapped(s.lines()[0]), "a proxy gives the same positions: " + s.text("analysisLines"));
+
+    // the lines with a selected point
+    s.setLines(before);
+    o.click(300. * par, 240.);
+    s.noStep("with a point of the line far from the edges selected", [&] { s.press("analysisSnap"); });
+    check(s.effect->messages == 1 && s.effect->lastMessage.find("no clear edge near the points") != std::string::npos, "says so: " + s.effect->lastMessage);
+    Lines apart = before; // the detected line first: the pen takes its point
+    std::swap(apart[0], apart[2]);
+    s.setLines(apart);
+    o.click(194. * par, 144.);
+    s.noStep("with a point of a detected line selected", [&] { s.press("analysisSnap"); });
+    check(s.effect->messages == 2 && s.effect->lastMessage.find("the selected lines come from the image already") != std::string::npos, "says so: " + s.effect->lastMessage);
+    s.setLines( Lines( {before[0], before[1], before[3]} ) );
+    o.click(194. * par, 144.);
+    s.step("with one point selected", [&] { s.press("analysisSnap"); });
+    check(isSnapped(s.lines()[0]) && s.text("analysisResult") == "Moved 3 of 3 points to an edge.", "moves all the points of its line: " + s.text("analysisResult"));
+    o.draw();
+    check(selectedPoints(o) == 1, "and the point stays selected");
+
+    o.time = 3.;
+    s.noStep("on a frame without lines", [&] { s.press("analysisSnap"); });
+    check(s.effect->messages == 3 && s.effect->lastMessage.find("no line drawn by hand on this frame") != std::string::npos, "says so: " + s.effect->lastMessage);
+    o.time = 1.;
+
+    // the other half of these points have a side with the opposite colours: the line would be a zigzag
+    const Line alternating = line( 1., { {196.5, 144.}, {196.5, 240.}, {196.5, 336.}, {196.5, 432.} } );
+    s.setLines( Lines(1, alternating) );
+    s.noStep("on a line that it would make less smooth", [&] { s.press("analysisSnap"); });
+    check(s.effect->messages == 4 && s.effect->lastMessage.find("don't follow the lines") != std::string::npos, "says so: " + s.effect->lastMessage);
+    s.setLines( Lines( {alternating, before[0]} ) );
+    s.step("with another line", [&] { s.press("analysisSnap"); });
+    check(hasPoints(s.lines()[0], alternating.points) && isSnapped(s.lines()[1]), "leaves that line, and moves the other one");
+    check(s.text("analysisResult") == "Moved 3 of 7 points to an edge." + separator + "1 line stays as it was: the edges near it don't follow it.", "Result: " + s.text("analysisResult"));
+    s.setLines( Lines( {before[0], before[1], before[3]} ) );
+
+    // after Solve, the lines keep their errors
+    s.press("analysisDetect");
+    s.press("analysisSolve");
+    s.step("Snap to Edge after Solve", [&] { s.press("analysisSnap"); });
+    check(s.text("analysisResult") == "Moved 3 of 6 points to an edge." + separator + "Lines changed since the last solve.", "Result: " + s.text("analysisResult"));
+    check(s.enabled("analysisReject"), "and Reject stays enabled");
 }
 
 // Natron's selection rectangle (ofxNatron.h, extension 7) selects, and its viewer toolbar has the parameters of the lines
@@ -855,7 +959,7 @@ testOpenGL(Plugin* plugin)
     // DaVinci Resolve gives garbage for an image to a button press (README-hosts.txt)
     s.effect->setSource("checker:96");
     s.sourceConnected();
-    for (const char* button : {"analysisDetect", "analysisFindLines"}) {
+    for (const char* button : {"analysisDetect", "analysisFindLines", "analysisSnap"}) {
         s.effect->messages = s.effect->updates = 0;
         s.noStep(button, [&] { s.press(button); });
         check(s.effect->messages == 1 && s.effect->updates == 0 && s.effect->lastMessage.find("does not give the image") != std::string::npos,
@@ -871,6 +975,7 @@ runTests(Plugin* plugin,
         testNatron(plugin);
         testWarnings(plugin, "<br>");
         testDetect(plugin, "<br>");
+        testSnap(plugin, "<br>");
         testAddLine(plugin);
         testSharedPoint(plugin);
     } else if (mode == "opengl") {
@@ -884,6 +989,7 @@ runTests(Plugin* plugin,
         testSolve(plugin);
         testWarnings(plugin, " ");
         testDetect(plugin, " ");
+        testSnap(plugin, " ");
         testCorrectedImage(plugin);
         testRefusals(plugin);
         testRefusedLines(plugin);
