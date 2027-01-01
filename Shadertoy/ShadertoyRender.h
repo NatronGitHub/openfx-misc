@@ -1930,7 +1930,8 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         glUniform1f (shadertoy->iTimeDeltaLoc, (GLfloat)(1. / fps)); // is that it?
     }
     if (shadertoy->iFrameLoc >= 0) {
-        glUniform1f (shadertoy->iFrameLoc, (GLfloat)time); // is that it?
+        // iFrame is an int: glUniform1f() is an error (GL_INVALID_OPERATION), which left it at 0
+        glUniform1i (shadertoy->iFrameLoc, (GLint)std::floor(time));
     }
     if (shadertoy->iChannelTimeLoc >= 0) {
         GLfloat tv[NBINPUTS];

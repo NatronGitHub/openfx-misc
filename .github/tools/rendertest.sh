@@ -40,7 +40,7 @@
 # RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
 # followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
 # expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
-# skipped (no OpenGL, no generator context, no --transform-edges, no Invert for a changed:CLIP
+# skipped (no OpenGL, no CPU Shadertoy, no generator context, no --transform-edges, no Invert for a changed:CLIP
 # copy, or no Templates bundle: not rendered, no report).
 # .github/tools/crc-compare.sh uses it to check that two builds render bit-identical outputs.
 # The plugins are the *.ofx.bundle found under the DIRs, e.g. a CMake install prefix
@@ -125,6 +125,8 @@
 # - the LUT file FILE that the run wrote (GenerateLUT, in the render's directory) is not a .csp or .cube
 #   3D LUT of size N whose entry (r, g, b) / (N - 1), red varying fastest, holds GAIN v + OFFSET in each
 #   channel v, within 1e-6 (lut=FILE:N:GAIN,OFFSET; ":" and "," as written).
+# A render with --gpu=cpu in its arguments is a CPU render of Shadertoy: it needs the OSMesa Shadertoy
+# (-DUSE_OSMESA=ON), and is skipped with the usual one, which only renders with OpenGL.
 # The output images are not compared to reference images.
 # Known plugin bugs are expected failures (XFAIL), with the message that their
 # failure must show; a crash of an XFAIL render (e.g. a segmentation fault)
@@ -1193,6 +1195,17 @@ if [ -n "$gpu_api" ]; then
     tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 } f && /^[0-9]/ { print "  " $0 }'
 fi
 
+# Does Shadertoy render on the CPU (--gpu=cpu: -DUSE_OSMESA=ON)? The one that only renders with OpenGL
+# refuses to be described by a host without OpenGL: hostDemo --describe then lists no context (its exit
+# status is 0 all the same).
+stoy_cpu_ok=0
+if [ -n "$shadertoy_bundle" ]; then
+    ( OFX_PLUGIN_PATH=$gl_path; export OFX_PLUGIN_PATH
+      hostdemo stoyprobe.log -p net.sf.openfx.Shadertoy --describe stoyprobe.json ) &&
+        grep '"OfxImageEffectContextGeneral"' stoyprobe.json > /dev/null && stoy_cpu_ok=1
+    rm -f stoyprobe.log stoyprobe.json
+fi
+
 # Is Invert installed (the copy of a changed:CLIP input)? Without it, the renders with a changed:CLIP
 # check are skipped, not failed: the plug-in under test is not rendered. hostDemo's "plug-in ... not
 # found" says so; any other failure of the probe leaves inv_ok=1, so that those renders fail and show it.
@@ -1365,11 +1378,12 @@ keep_render() {
 # links to the input files). Prints their results, and writes the failed, known-bug (XFAIL) and
 # skipped renders to the file "results", one per line ("failed|NAME", "xfailed|NAME",
 # "skipped|NAME"), and the number of the renders skipped for each reason: no OpenGL ("gl_skipped|N"),
+# no CPU Shadertoy ("stoy_skipped|N"),
 # no --transform-edges ("te_skipped|N"), no generator context ("gen_skipped|N"), no Invert for a
 # changed:CLIP copy ("inv_skipped|N") and no Templates bundle ("tpl_skipped|N").
 render_case() {
     local t=$1 n=$2
-    local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
+    local failed=() xfailed=() skipped=() gl_skipped=0 stoy_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
     local gpu_rendered=0 # RENDERTEST_GPU=opencl or metal: the renders that the GPU did (gpu_compare)
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     [ "$depths" != '*' ] || depths="byte short float"
@@ -1446,12 +1460,14 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         # (for the full render that a tile is compared to)
         # shellcheck disable=SC2086
         set -- $args
-        frames=2 views=2 scale=() nowindow=() gpu=0 nonfinite=0
+        frames=2 views=2 scale=() nowindow=() gpu=0 stoy_cpu=0 nonfinite=0
         while [ $# -gt 0 ]; do
             case "$1" in
                 --frames) f=${2//[^,]/}; frames=$(( ${#f} + 1 )) ;;
                 # an OpenGL render (with Test and Shadertoy in the plugin path)
                 --gpu=opengl) gpu=1 ;;
+                # a CPU render of Shadertoy
+                --gpu=cpu) stoy_cpu=1 ;;
                 # hostDemo --ofx14 and --ofx11 render one view
                 --ofx14|--ofx11) views=1 ;;
                 # hostDemo --views=name[:WxH],... renders those views
@@ -1466,6 +1482,12 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         if [ $gpu = 1 ] && [ $gpu_ok = 0 ]; then
             # (one line for all of them, after the renders)
             skipped+=("$name") gl_skipped=$((gl_skipped + 1))
+            keep_render skipped
+            continue
+        fi
+        if [ $stoy_cpu = 1 ] && [ $stoy_cpu_ok = 0 ]; then
+            # (one line for all of them, after the renders)
+            skipped+=("$name") stoy_skipped=$((stoy_skipped + 1))
             keep_render skipped
             continue
         fi
@@ -1526,8 +1548,9 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
                 tile)
                     # the full render, without --window
                     rm -f full.* full.json
-                    if hostdemo ref.log -p "$id" -c "$ctx" -d "$depth" --format pfm -o full \
-                           --report full.json "${nowindow[@]}"; then
+                    if ( [ "$gpu$stoy_cpu" = 00 ] || export OFX_PLUGIN_PATH=$gl_path
+                         hostdemo ref.log -p "$id" -c "$ctx" -d "$depth" --format pfm -o full \
+                             --report full.json "${nowindow[@]}" ); then
                         refs+=("full=full.json")
                     else
                         refok=0
@@ -1546,7 +1569,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         # $args is split into words on purpose
         # shellcheck disable=SC2086
         t0=$(date +%s)
-        if ( [ $gpu = 0 ] || export OFX_PLUGIN_PATH=$gl_path
+        if ( [ "$gpu$stoy_cpu" = 00 ] || export OFX_PLUGIN_PATH=$gl_path
              # shellcheck disable=SC2086
              hostdemo run.log -p "$id" -c "$ctx" -d "$depth" --format pfm -o out --report report.json $args ); then
             refs+=("elapsed=$(( $(date +%s) - t0 ))")
@@ -1603,6 +1626,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         for x in ${xfailed[@]+"${xfailed[@]}"}; do echo "xfailed|$x"; done
         for x in ${skipped[@]+"${skipped[@]}"}; do echo "skipped|$x"; done
         echo "gl_skipped|$gl_skipped"
+        echo "stoy_skipped|$stoy_skipped"
         echo "te_skipped|$te_skipped"
         echo "gen_skipped|$gen_skipped"
         echo "inv_skipped|$inv_skipped"
@@ -1636,7 +1660,7 @@ for t in "${tests[@]}"; do
 done
 
 # add_results FILE: add the results of a test case (the "results" file of render_case) to the totals
-failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0 gpu_rendered=0
+failed=() xfailed=() skipped=() gl_skipped=0 stoy_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0 gpu_rendered=0
 add_results() {
     local kind x
     while IFS='|' read -r kind x; do
@@ -1645,6 +1669,7 @@ add_results() {
             xfailed) xfailed+=("$x") ;;
             skipped) skipped+=("$x") ;;
             gl_skipped) gl_skipped=$((gl_skipped + x)) ;;
+            stoy_skipped) stoy_skipped=$((stoy_skipped + x)) ;;
             gpu_rendered) gpu_rendered=$((gpu_rendered + x)) ;;
             te_skipped) te_skipped=$((te_skipped + x)) ;;
             gen_skipped) gen_skipped=$((gen_skipped + x)) ;;
@@ -1731,9 +1756,11 @@ if [ $n = 0 ]; then
     exit 1
 fi
 [ $gl_skipped = 0 ] || printf 'SKIP  %d OpenGL renders (--gpu=opengl): hostDemo does not render with OpenGL here\n' $gl_skipped
+[ $stoy_skipped = 0 ] || printf 'SKIP  %d CPU renders of Shadertoy (--gpu=cpu): it is not the OSMesa Shadertoy\n' $stoy_skipped
 # the reasons of the skipped renders, with their counts (only the reasons that happened)
 why=
 [ $gl_skipped = 0 ] || why="$why, $gl_skipped no OpenGL"
+[ $stoy_skipped = 0 ] || why="$why, $stoy_skipped no CPU Shadertoy"
 [ $gen_skipped = 0 ] || why="$why, $gen_skipped no generator context"
 [ $te_skipped = 0 ] || why="$why, $te_skipped no --transform-edges"
 [ $inv_skipped = 0 ] || why="$why, $inv_skipped no Invert"

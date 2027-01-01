@@ -18,6 +18,25 @@ tests+=(
     "Shadertoy OpenGL range, iChannel1|net.sf.openfx.Shadertoy|general|float|timedomain=0,25||--gpu=opengl -i iChannel0=none -i iChannel1=ramp -i iChannel2=none -i iChannel3=none --frames 0"
     "Shadertoy OpenGL range, no input|net.sf.openfx.Shadertoy|general|float|timedomain=default||--gpu=opengl -i iChannel0=none -i iChannel1=none -i iChannel2=none -i iChannel3=none --frames 0"
 )
+
+# The renders below run with OpenGL, and on the CPU with the OSMesa Shadertoy (--gpu=cpu, skipped
+# with the usual Shadertoy), with the same expected values.
+# _stoy LABEL FILE DEPTHS EXPECTED KNOWN_BUG ARGS: the shader shadertoy/FILE, loaded from the file
+# and compiled
+_stoy_dir=$tools/rendertest.d/shadertoy
+[ "$windows" = 0 ] || _stoy_dir=$(cygpath -m "$_stoy_dir")
+_stoy() {
+    local _gpu _label
+    for _gpu in opengl cpu; do
+        _label=OpenGL
+        [ "$_gpu" = opengl ] || _label=CPU
+        tests+=("Shadertoy $_label $1|net.sf.openfx.Shadertoy|general|$3|$4|$5|--gpu=$_gpu --scale 0.1 imageShaderFileName=$_stoy_dir/$2 -s imageShaderCompile $6")
+    done
+}
+_none="-i iChannel1=none -i iChannel2=none -i iChannel3=none"
+
+# Regression: iFrame is the frame number (it was always 0)
+_stoy "iFrame" iframe.glsl float "mean=0.5,0.25,0.125,1" "" "-i iChannel0=none $_none --frames 5"
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
 # renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
 # Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
@@ -28,4 +47,5 @@ if [ -n "$shadertoy_bundle" ]; then
         tests+=("Shadertoy OpenGL preset $_name|net.sf.openfx.Shadertoy|general|float|maxsec=120||--gpu=opengl -i iChannel0=ramp -i iChannel1=checker:8 imageShaderPreset=$_i --frames 0 --scale 0.25")
     done < <(shadertoy_presets "$shadertoy_bundle")
 fi
-unset _i _name
+unset _i _name _none _stoy_dir
+unset -f _stoy
