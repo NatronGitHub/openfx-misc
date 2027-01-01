@@ -73,35 +73,35 @@ Hamburg](LensDistortion-tutorial.md) finds the distortion of a photograph and pu
 
 ## 1. The render setup
 
-Before any pixel is processed, [`setupAndProcess`](Distortion.cpp#L4344-L4519) checks the choice parameters (a value
+Before any pixel is processed, [`setupAndProcess`](Distortion.cpp#L4353-L4528) checks the choice parameters (a value
 that is not an option fails the render rather than render another option), fetches the output, the source and the
 mask, and prepares the inputs of the processor ([`DistortionProcessor`](Distortion.cpp#L1558-L1648)). For IDistort
 and STMap, the U, V, Alpha and Blur channels come from the UV input: on a multi-plane host, from the plane and channel
-that each parameter names ([`fetchUVPlanes`](Distortion.cpp#L4120-L4195)), otherwise from the channels of one float
-UV image ([`fetchUVChannels`](Distortion.cpp#L4197-L4275)). A missing U, V or Alpha channel is 1 (opaque), a missing
+that each parameter names ([`fetchUVPlanes`](Distortion.cpp#L4129-L4204)), otherwise from the channels of one float
+UV image ([`fetchUVChannels`](Distortion.cpp#L4206-L4284)). A missing U, V or Alpha channel is 1 (opaque), a missing
 Blur Channel is 0 (no blur).
 
 The setup also turns the parameters into the units of the render. The blur and the IDistort displacement are in
 full-scale source pixels, so they are multiplied by the render scale; in version 3 they are in square pixels, so the
 x scale is divided by the source pixel aspect ratio $p$ as well. The size $n$ of the source region of definition, in
-pixels, bounds the kernels and the blurs. [`getRenderFormat`](Distortion.cpp#L4310-L4342) gives the format that the maps
-refer to, in pixels at the render scale: LensDistortion's ([`getLensDistortionFormat`](Distortion.cpp#L3961-L4075),
+pixels, bounds the kernels and the blurs. [`getRenderFormat`](Distortion.cpp#L4319-L4351) gives the format that the maps
+refer to, in pixels at the render scale: LensDistortion's ([`getLensDistortionFormat`](Distortion.cpp#L3970-L4084),
 from its Output Format parameter, the source format by default), the source format for STMap, whose UV range
-$[0, 1]$ maps to it. [`getBlackOutside`](Distortion.cpp#L4302-L4308) reads Black Outside, which a host that folds the
+$[0, 1]$ maps to it. [`getBlackOutside`](Distortion.cpp#L4311-L4317) reads Black Outside, which a host that folds the
 edge handling of upstream transforms may override, and
-[`distortionSourceTransformInverse`](Distortion.cpp#L4277-L4300) inverts the transform that the host attached to
+[`distortionSourceTransformInverse`](Distortion.cpp#L4286-L4309) inverts the transform that the host attached to
 the source, if any. For LensDistortion, the last piece is the lens model.
 
 ## 2. The lens models and their inverses
 
 LensDistortion's map is a lens model, built at the render's format by
-[`getDistortionModel`](Distortion.cpp#L3882-L3913), one function per model: the default radial model with an
-anamorphic squeeze, an asymmetric term and a twist ([its builder](Distortion.cpp#L3589-L3624)), PFBarrel
-([`newModelPFBarrel`](Distortion.cpp#L3626-L3649)), the five 3DE models, which share their camera parameters
-([`get3DEParams`](Distortion.cpp#L3570-L3587), [`newModel3DEClassic`](Distortion.cpp#L3651-L3681),
-[`newModel3DEAnamorphic6`](Distortion.cpp#L3683-L3739), [`newModel3DEFishEye8`](Distortion.cpp#L3741-L3769),
-[`newModel3DEStandard`](Distortion.cpp#L3771-L3807), [`newModel3DEAnamorphic4`](Distortion.cpp#L3809-L3855)), and
-PanoTools ([`newModelPanoTools`](Distortion.cpp#L3857-L3880)).
+[`getDistortionModel`](Distortion.cpp#L3891-L3922), one function per model: the default radial model with an
+anamorphic squeeze, an asymmetric term and a twist ([its builder](Distortion.cpp#L3598-L3633)), PFBarrel
+([`newModelPFBarrel`](Distortion.cpp#L3635-L3658)), the five 3DE models, which share their camera parameters
+([`get3DEParams`](Distortion.cpp#L3579-L3596), [`newModel3DEClassic`](Distortion.cpp#L3660-L3690),
+[`newModel3DEAnamorphic6`](Distortion.cpp#L3692-L3748), [`newModel3DEFishEye8`](Distortion.cpp#L3750-L3778),
+[`newModel3DEStandard`](Distortion.cpp#L3780-L3816), [`newModel3DEAnamorphic4`](Distortion.cpp#L3818-L3864)), and
+PanoTools ([`newModelPanoTools`](Distortion.cpp#L3866-L3889)).
 
 Every model is a [`DistortionModel`](DistortionModel.h#L29-L73) with two maps between pixel positions: `distort`,
 from an undistorted position to the distorted one, and `undistort`, its inverse. A model gives one of them in closed
@@ -267,11 +267,11 @@ to any image of that format.
 ## 7. The region of definition
 
 The host asks for the region of definition before the render, and each plug-in answers from its map
-([`getRegionOfDefinition`](Distortion.cpp#L5480-L5517)). STMap's is the UV input's, since the output has the
+([`getRegionOfDefinition`](Distortion.cpp#L5489-L5526)). STMap's is the UV input's, since the output has the
 geometry of the map, and IDistort's is the source's. LensDistortion's is the region where the distorted source lands
-([`getLensDistortionRoD`](Distortion.cpp#L5381-L5464)): write $G$ for the render map, from output to source
+([`getLensDistortionRoD`](Distortion.cpp#L5390-L5473)): write $G$ for the render map, from output to source
 positions, and $F$ for its inverse, so that the output is non-zero at $F$ of the source.
-[`lensDistortionRoDEdges`](Distortion.cpp#L5235-L5300) maps points along the edges of the source region by $F$, about
+[`lensDistortionRoDEdges`](Distortion.cpp#L5244-L5309) maps points along the edges of the source region by $F$, about
 one every 32 pixels (from 10 to 60 intervals per edge), and takes their bounding box. The figure below shows it for a
 16:9 source and $k_1 = -0.2$, in normalised coordinates.
 
@@ -282,23 +282,23 @@ the samples, the box misses the curve by the square of the interval, a fraction 
 
 Where $F$ is solved and does not converge for some samples (beyond a fold, or from a starting point beyond a pole of
 $G$), their results may be arbitrarily far away and are not used.
-[`lensDistortionRoDFallback`](Distortion.cpp#L5302-L5334) then makes the region contain the format and the source
+[`lensDistortionRoDFallback`](Distortion.cpp#L5311-L5343) then makes the region contain the format and the source
 region, since the render, which maps the output by $G$ in closed form there, shows a mirrored copy of the source
 beyond a fold (only a solved output-to-source map is checked for mirrored or rotated roots), and casts rays from
 the image of the source center, using $G$ only, to find where the image ends along each direction
-([`lensDistortionRoDRays`](Distortion.cpp#L5161-L5232)): it ends where $G$ leaves the source region or leaves the
+([`lensDistortionRoDRays`](Distortion.cpp#L5170-L5241)): it ends where $G$ leaves the source region or leaves the
 image's branch (a non-positive determinant or trace of its Jacobian). A margin of 2 pixels is added, 3 with Black
 Outside (or on a host that may replace it), and with Crop To Format,
-[`cropLensDistortionRoD`](Distortion.cpp#L5336-L5379) clamps each side of the region to the format where the source
+[`cropLensDistortionRoD`](Distortion.cpp#L5345-L5388) clamps each side of the region to the format where the source
 was inside it, so that a distortion does not grow the format.
 
 ## 8. The regions of interest
 
 The regions of interest are the other half of the same reasoning
-([`getRegionsOfInterest`](Distortion.cpp#L5003-L5039)).
+([`getRegionsOfInterest`](Distortion.cpp#L5012-L5048)).
 IDistort and STMap may read anywhere in the source, so they ask for its whole region, and for the render window of
 the UV input, one pixel larger for the derivatives. LensDistortion maps the edges of the render window by $G$, ten
-intervals per edge, and takes their bounding box with a margin ([`getLensDistortionRoI`](Distortion.cpp#L4883-L5001)).
+intervals per edge, and takes their bounding box with a margin ([`getLensDistortionRoI`](Distortion.cpp#L4892-L5010)).
 In version 5 with the Image output, the margin also holds the radius of the kernel stretched over the widest
 footprint at those points.
 
@@ -306,7 +306,7 @@ footprint at those points.
 
 The models above need coefficients. The analysis finds them, for the chosen Model, from lines: polylines over things that
 are straight in the scene, in the original image. [LensDistortion's lens analysis: specification](LensAnalysis.md) describes its parameters, its
-viewer tools, and what is planned.
+viewer tools, how it finds lines in the image, and what is planned.
 
 In the viewer, the user picks the Add Line tool of the Analysis page, clicks three points or more along each straight
 thing (the edge of a wall, a row of windows, a kerb), and ends each line with Enter. Lines near the edges of
@@ -342,13 +342,24 @@ overlay draws each point where the correction puts it, and takes a click back th
 lines stay on the things that they follow, and look straighter as the coefficients get better. When Direction is
 Distort, the viewer is taken to show the original image, and the points are drawn where they are stored. The points are
 kept in canonical coordinates, at full resolution, so a proxy render doesn't change them, and the solver gets them in
-pixels of the source, with $x$ divided by the pixel aspect ratio ([`toPixels`](LensAnalysis.cpp#L260-L275)). The lines
+pixels of the source, with $x$ divided by the pixel aspect ratio ([`toPixels`](LensAnalysis.cpp#L331-L346)). The lines
 are in a hidden text parameter of the node ([`LensLines.h`](LensLines.h)), which is saved with the project. Each action
 in the viewer sets it once, so it is one undo step, and none of them makes the host render again.
 
+Two buttons make the lines from the Source instead. Detect is for a filmed chart: a checkerboard, a grid of dots or a
+grid of lines, which should fill the image up to its edges, where the distortion is the largest. It makes lines of the
+rows, the columns and the diagonals of the chart ([`LensChart::detect`](LensChart.cpp#L1306-L1365)), and Solve is
+pressed after it. Find Lines is for an ordinary shot with long straight edges, such as buildings or a room. It detects
+the edges ([`EdgeDetector::detect`](EdgeDetector.cpp#L452-L470)), but for those of black bars, cuts them into straight
+segments, solves, and starts again with the coefficients found, since a segment is easier to recognise on a corrected
+image ([`LensFindLines::find`](LensFindLines.cpp#L575-L581)). Both read the current frame, or every N frames from it.
+The lines that they make replace those that they made before on these frames, and the lines drawn by hand stay and count
+in Solve too. Both read the values of a byte image as they are, and the square root of those of a float image, which is
+usually linear, so that the bright parts don't hide the others.
+
 ### How the solver works
 
-A lens without distortion shows straight things straight. The solver ([`solve`](LensSolve.cpp#L608-L771)) looks for the
+A lens without distortion shows straight things straight. The solver ([`solve`](LensSolve.cpp#L622-L807)) looks for the
 coefficients that make all the lines straight at once, which is the plumb-line method of Brown (1971) [[3]](#ref-3),
 also used by Devernay and Faugeras (2001) [[4]](#ref-4). It only sees whether lines are straight, so it can't find what
 keeps them straight: a shift, a rotation, a scale or a squeeze of the corrected image, or a change of perspective. The
@@ -370,10 +381,10 @@ r_i = \frac{n \cdot u(d_i) - \rho}{\lVert J_i^{\mathsf T} n \rVert},
 ```
 
 known as the Sampson distance, in pixels. $J$ comes from central differences over 0.01 pixel on each side
-([`undistortPoint`](LensSolve.cpp#L63-L90)), so that it works for all the models.
+([`undistortPoint`](LensSolve.cpp#L51-L78)), so that it works for all the models.
 
 **The straight line** of each polyline is not an unknown: it is fitted again for each set of coefficients
-([`fitLine`](LensSolve.cpp#L169-L223)). With the weights $w_i = 1 / \lVert J_i^{\mathsf T} n \rVert^2$, the line that
+([`fitLine`](LensSolve.cpp#L158-L212)). With the weights $w_i = 1 / \lVert J_i^{\mathsf T} n \rVert^2$, the line that
 minimises $\sum_i r_i^2$ goes through the weighted mean of the $u(d_i)$, and its direction is the main axis of their
 weighted second moments. The weights depend on $n$, so the fit starts with $w_i = 1$ and is repeated three times. A
 normal and its opposite give the same line and opposite residuals $r_i$. When the residuals are differentiated, the
@@ -390,12 +401,12 @@ real lenses ([`Coefficient`](LensSolve.h#L42-L48)), and $\sigma$ is the noise of
 negligible for a coefficient that the lines determine. Without it, one that they don't determine could take any value,
 such as a center far outside the image.
 
-**The minimum** is found by the Levenberg-Marquardt method ([`minimize`](LensSolve.cpp#L432-L500)), with derivatives by
-central differences over $10^{-5} s_p$ on each side ([`derivatives`](LensSolve.cpp#L379-L409)). A step that doesn't
+**The minimum** is found by the Levenberg-Marquardt method ([`minimize`](LensSolve.cpp#L431-L499)), with derivatives by
+central differences over $10^{-5} s_p$ on each side ([`derivatives`](LensSolve.cpp#L378-L408)). A step that doesn't
 decrease the cost is tried again with more damping. The search ends when a step decreases the cost by less than
 $10^{-10}$ of its value, or when 15 tries fail. A step is also refused if the model folds the image: at each point of
 the lines, and on a grid of 17 by 11 positions over the format plus 5 % on each side
-([`isUnfolded`](LensSolve.cpp#L107-L149)), the model must converge, and the determinant and the trace of $J$ must be
+([`isUnfolded`](LensSolve.cpp#L104-L146)), the model must converge, and the determinant and the trace of $J$ must be
 positive, as in the render ([section 3](#3-lensdistortion-the-source-position-of-a-pixel)). Beyond a pole of the
 spherical model, where its denominator is negative, one of the two is negative. An anamorphic model has a denominator
 for each coordinate, and both can be positive where only one denominator is negative. But $u$ jumps to the opposite side
@@ -465,7 +476,7 @@ follow straight things, or the model doesn't fit the lens.
 **No visible distortion.** The solution always fits the lines a little better than the defaults, if only by following
 their noise. When it decreases $\sum r^2$ by at most $(3 P + 4)\,\hat\sigma^2$ (with $\hat\sigma$ at least 0.05), which
 noise alone does in about 99 % of the cases or more, and $\hat\sigma$ is at most 1, the solver returns the defaults and
-says why ([`Solution`](LensSolve.h#L65-L77)): either all the lines pass within 1 % of the format's larger side from its
+says why ([`Solution`](LensSolve.h#L66-L78)): either all the lines pass within 1 % of the format's larger side from its
 center, and such lines stay straight whatever the radial distortion, or the lines are elsewhere and straight, so there
 is nothing to correct. A larger $\hat\sigma$ comes from a line that doesn't follow something straight. It says nothing
 of the other lines, so the solution is kept, and the error of each line shows which one is wrong.
@@ -486,7 +497,7 @@ $x\,(k_1 + a_x)\,y^2$, so that $k_1$ and the asymmetric terms compensate each ot
 
 **The lines.** A line of $m$ points brings $m - 2$ measurements. The solver needs two lines of three points or more and
 as many measurements as coefficients ([`missingPoints`](LensSolve.cpp#L557-L585) gives the number of points to add), and
-ignores the lines of two points. [`lineErrors`](LensSolve.cpp#L587-L606) gives the error of each line, the root mean
+ignores the lines of two points. [`lineErrors`](LensSolve.cpp#L601-L620) gives the error of each line, the root mean
 square of its $r_i$. A line that doesn't follow something straight bends the solution, so the lines near it get a larger
 error too. When there is no solution, the errors are those with the current values. The lines are saved as text
 ([`format`](LensLines.cpp#L137-L167), [`parse`](LensLines.cpp#L110-L135)), with the frame of each line and at most three
@@ -547,8 +558,8 @@ flowchart LR
     sample --> out["mask, mix, channels"]
 ```
 
-The setup ([`setupAndProcess`](Distortion.cpp#L4344-L4519)) and the regions
-([`getRegionOfDefinition`](Distortion.cpp#L5480-L5517), [`getRegionsOfInterest`](Distortion.cpp#L5003-L5039)) stay on
+The setup ([`setupAndProcess`](Distortion.cpp#L4353-L4528)) and the regions
+([`getRegionOfDefinition`](Distortion.cpp#L5489-L5526), [`getRegionsOfInterest`](Distortion.cpp#L5012-L5048)) stay on
 the CPU: the host asks for the regions before the render, and the setup only produces constants for the kernels. The
 UV positions of IDistort and STMap ([`uvSourcePosition`](Distortion.cpp#L2395-L2455)) are one thread per output pixel
 that reads the UV at the pixel and at its four neighbours, a five-point stencil that neighbouring threads share, so a

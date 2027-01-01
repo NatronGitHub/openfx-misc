@@ -123,20 +123,27 @@ showLines(const Lines& lines,
 
 Hit
 hitPoint(const std::vector<ShownLine>& shown,
+         const Selection& selection,
          const OfxPointD& pen,
          const OfxPointD& pixelScale,
          double tolerance)
 {
     Hit hit;
     double nearest = std::numeric_limits<double>::infinity();
+    int rank = 0; // of the hit, among the points at the same place
 
     for (const ShownLine& s : shown) {
+        const std::vector<bool>& selected = selection.at(s.line);
+        const int lineRank = ( (s.points.size() == 1) ? 3 : 0 ) + ( ( std::find(selected.begin(), selected.end(), true) != selected.end() ) ? 1 : 0 );
         for (std::size_t i = 0; i < s.points.size(); ++i) {
             const double dx = std::fabs(s.points[i].x - pen.x) / pixelScale.x;
             const double dy = std::fabs(s.points[i].y - pen.y) / pixelScale.y;
             const double distance = std::hypot(dx, dy);
-            if ( (dx <= tolerance) && (dy <= tolerance) && (distance < nearest) ) {
+            const int pointRank = lineRank + (selected.at(i) ? 1 : 0);
+            const bool isNearer = (distance < nearest) || ( (distance == nearest) && (pointRank > rank) );
+            if ( (dx <= tolerance) && (dy <= tolerance) && isNearer ) {
                 nearest = distance;
+                rank = pointRank;
                 hit.line = s.line;
                 hit.point = static_cast<int>(i);
             }
@@ -303,7 +310,6 @@ insertPoint(const Hit& hit,
 
 bool
 addPoint(int line,
-         bool atStart,
          const View& view,
          const OfxPointD& pen,
          Lines* lines)
@@ -313,8 +319,7 @@ addPoint(int line,
     if ( !mapped(view.fromScreen, pen, &p) ) {
         return false;
     }
-    std::vector<OfxPointD>& points = lines->at(line).points;
-    points.insert(atStart ? points.begin() : points.end(), p);
+    lines->at(line).points.push_back(p);
 
     return true;
 }

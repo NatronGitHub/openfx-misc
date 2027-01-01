@@ -856,10 +856,11 @@ endif()
 
 ########################################################################
 # functional_lensdistortion_* (ctest, BUILD_TESTING): LensDistortion's analysis (tests/lensdistortion/functional). _lines,
-# _solve, _models and _overlay_geometry: the text of its lines, its solver, the lens models that it solves, and the geometry
-# of its viewer overlay, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
+# _solve, _models, _overlay_geometry, _chart, _edges and _findlines: the text of its lines, its solver, the lens models that
+# it solves, the geometry of its viewer overlay, its chart detector, its edge detector and its line finder, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
 # those of GridWarp above. _hostdemo (OFX_BUILD_HOSTDEMO): hostdemo_solve.py presses Solve on lines read in a render of a
-# known lens, for each model.
+# known lens, for each model. _detect (OFX_BUILD_HOSTDEMO): hostdemo_detect.py presses Detect and Find Lines on images
+# distorted by a known lens.
 ########################################################################
 if(BUILD_TESTING AND BUILD_MISC)
   add_executable(functional_lensdistortion_lines tests/lensdistortion/functional/lines.cpp Distortion/LensLines.cpp)
@@ -869,8 +870,15 @@ if(BUILD_TESTING AND BUILD_MISC)
     Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
   add_executable(functional_lensdistortion_overlay_geometry tests/lensdistortion/functional/overlay_geometry.cpp
     Distortion/LensLinesOverlay.cpp Distortion/DistortionModel.cpp)
+  add_executable(functional_lensdistortion_chart tests/lensdistortion/functional/chart.cpp Distortion/LensChart.cpp
+    Distortion/ImageBars.cpp Distortion/EdgeDetector.cpp Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
+  add_executable(functional_lensdistortion_edges tests/lensdistortion/functional/edges.cpp Distortion/EdgeDetector.cpp)
+  add_executable(functional_lensdistortion_findlines tests/lensdistortion/functional/findlines.cpp
+    Distortion/LensFindLines.cpp Distortion/LensSolve.cpp Distortion/LensModels.cpp Distortion/DistortionModel.cpp
+    Distortion/EdgeDetector.cpp Distortion/ImageBars.cpp)
   set(_ld_tests functional_lensdistortion_lines functional_lensdistortion_solve functional_lensdistortion_models
-    functional_lensdistortion_overlay_geometry)
+    functional_lensdistortion_overlay_geometry functional_lensdistortion_chart
+    functional_lensdistortion_edges functional_lensdistortion_findlines)
   foreach(_t IN LISTS _ld_tests)
     target_link_libraries(${_t} PRIVATE openfx::Support)
     add_test(NAME ${_t} COMMAND ${_t})
@@ -884,6 +892,9 @@ if(BUILD_TESTING AND BUILD_MISC)
       add_test(NAME functional_lensdistortion_hostdemo COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/lensdistortion/functional/hostdemo_solve.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/functional_lensdistortion_hostdemo.out)
+      add_test(NAME functional_lensdistortion_detect COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/lensdistortion/functional/hostdemo_detect.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}/functional_lensdistortion_detect.out)
     endif()
   endif()
   foreach(_t IN LISTS _ld_tests)

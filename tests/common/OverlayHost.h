@@ -70,7 +70,7 @@ enum ModeEnum
 {
     eModeDrawSuite, // a DrawSuite and no selection rectangle
     eModeNatron, // Natron 2.6: a DrawSuite, and it draws the selection rectangle and sends it to the plug-in
-    eModeOpenGL, // no DrawSuite, and no OpenGL context current: nothing is drawn
+    eModeOpenGL, // DaVinci Resolve: no DrawSuite; and no OpenGL context current: nothing is drawn
 };
 
 // Counts the edit blocks, the changes and the messages of the plug-in
@@ -123,6 +123,23 @@ public:
         return kOfxStatOK;
     }
 
+    // the user cancels an analysis at its update number cancelAt
+    bool progressUpdate(double t) override
+    {
+        MyHost::MyEffectInstance::progressUpdate(t);
+
+        return ++updates != cancelAt;
+    }
+
+    // what the clip Source shows from now on, as hostDemo's -i; "none" disconnects it
+    void setSource(const std::string& input)
+    {
+        MyHost::InputSpec spec;
+        std::string error;
+        check(MyHost::parseInputSpec(input, spec, error), "the input " + input + ": " + error);
+        dynamic_cast<MyHost::MyClipInstance&>( *getClip(kOfxImageEffectSimpleSourceClipName) ).setInput(spec);
+    }
+
     // as if the user changed the project: the clips get it from the clip preferences
     void setPixelAspectRatio(double v)
     {
@@ -170,6 +187,7 @@ public:
     std::string lastMessage;
     std::string lastBlock; // the name of the last edit block
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
+    int updates = 0, cancelAt = 0; // of the progress
 
 private:
     double _par = 0.; // or 0: hostDemo's, 16/15
@@ -186,6 +204,9 @@ public:
     {
         _properties.setIntProperty(kOfxImageEffectPropSupportsOverlays, 1);
         _properties.setIntProperty(kOfxInteractHostPropSupportsKeyModifiers, 1);
+        if (mode == eModeOpenGL) {
+            _properties.setStringProperty(kOfxPropName, "DaVinciResolve");
+        }
         if (mode == eModeNatron) {
             _properties.setIntProperty(kNatronOfxHostIsNatron, 1);
             _properties.setIntProperty(kOfxPropVersion, 2, 0);

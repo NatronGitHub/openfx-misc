@@ -4,8 +4,8 @@
 
 The Analysis tab of LensDistortion finds the coefficients of a lens from the image itself. The user draws a few lines
 over things that are straight in the scene and presses Solve, and the plug-in finds the coefficients that make these
-lines straight. Three planned additions will read the image, to detect a filmed chart, move drawn points onto the
-nearest edge, or find the lines without any drawing: they only add to the same list of lines or refine it.
+lines straight. Two other buttons read the image and make the lines themselves: Detect, from a filmed chart, and Find
+Lines, from the straight edges of an ordinary shot. A planned addition will move drawn points onto the nearest edge.
 
 ## Summary
 
@@ -48,13 +48,12 @@ Not everything here exists yet:
 |---|---|---|
 | Drawing lines, Solve, Reject, Reset, several frames | 1 to 4, 6 | implemented |
 | Solve, for all the models of the Model list | 5 | implemented |
-| Detect, for a filmed chart | 7 | to come |
+| Detect, for a filmed chart | 7 | implemented |
 | Snap to Edge | 8 | to come |
-| Find Lines | 9 | to come |
+| Find Lines | 9 | implemented |
 
-Sections 7 to 9 describe parameters and behaviour that the plug-in doesn't have. Their numeric settings marked with †
-are starting values: they were chosen by reasoning or on synthetic images, and the implementation must confirm them on
-photographs and update this document.
+Section 8 describes a behaviour that the plug-in doesn't have yet. Its two distances are starting values, marked with †,
+which must be confirmed on photographs.
 
 A few words are used throughout. A *line* is a polyline of *points* that should be straight. *Distorted* positions are
 those of the original image, *undistorted* ones those of the corrected image. The format is $W \times H$ pixels, $M$ is
@@ -85,7 +84,12 @@ default, the viewer then shows the corrected image, with the lines straight over
 The user moves or deletes it, or presses Reject to delete all the red lines, and presses Solve again.
 
 **A filmed chart.** The user connects a shot of a checkerboard, a dot chart or a line grid taken with the same lens and
-settings, presses Detect, then Solve. The node is then copied to the shot, or its coefficients linked.
+settings, chooses the Chart, presses Detect, then Solve. The node is then copied to the shot, or its coefficients
+linked. The chart should fill the image up to its edges, in one frame or over several.
+
+**Find Lines on an ordinary shot.** On a shot with long straight edges, buildings or a room, the user presses Find
+Lines, which makes the lines and solves. The lines are then there to be judged as if they were drawn: a red one probably
+follows something curved, and lines drawn by hand can be added where the image has few.
 
 **Several frames.** Lines may be on several frames. All of them are used together and give one set of coefficients,
 which is not animated: it is the same lens. This helps when no single frame has straight things everywhere, or when a
@@ -98,9 +102,9 @@ distortion back on the finished work, and Output Mode set to STMap gives a map f
 ```mermaid
 flowchart LR
     A["Plate or filmed chart"] --> B["Draw lines"]
-    A -.-> C["Detect, or Find Lines"]
+    A --> C["Detect, or Find Lines"]
     B --> D[("Lines, by frame")]
-    C -.-> D
+    C --> D
     D --> E["Solve"]
     E --> F["Coefficients, error of each line"]
     F --> G{"Red lines?"}
@@ -109,8 +113,8 @@ flowchart LR
     G -- no --> I["Undistort, Distort or STMap"]
 ```
 
-The dotted arrows are the parts that read the image. They lead to the same list of lines as the drawing, so everything
-to the right of it is common.
+Detect and Find Lines read the image. They lead to the same list of lines as the drawing, so everything to the right of
+it is common. Find Lines also solves, which the diagram leaves out.
 
 ## 2. Parameters
 
@@ -118,7 +122,7 @@ Code: [`LensAnalysis.cpp`](LensAnalysis.cpp).
 
 The parameters are on a second page, Analysis, which Natron shows as a tab. They exist only in version 5 of the plug-in.
 None is animated, and none makes the host render again (`kOfxParamPropEvaluateOnChange` is 0): the output changes only
-through the coefficients that Solve and Reset write.
+through the coefficients that Solve, Find Lines and Reset write.
 
 | Label (name) | Type, default | Range | What it does |
 |---|---|---|---|
@@ -126,13 +130,14 @@ through the coefficients that Solve and Reset write.
 | Show Lines (`analysisShow`) | boolean, on | | Off: nothing is drawn, and the pen and the keys are left to the host |
 | Clear Frame (`analysisClearFrame`) | button | | Deletes the lines of the current frame |
 | Clear All (`analysisClearAll`) | button | | Deletes all the lines, also those that can't be read |
+| Chart, Spacing, Sensitivity, Frames, N, Detect, Find Lines | | | Lines from the image (section 7.1) |
 | Solve Center (`analysisSolveCenter`) | boolean, on | | Off: the center of the distortion keeps its value. Disabled for a model without a center to solve |
 | Solve (`analysisSolve`) | button | | Fits the coefficients (sections 4 and 5) |
 | Reject (`analysisReject`) | button | | Deletes the lines whose error is above Threshold, on all the frames |
 | Threshold (`analysisThreshold`) | double, 10 | 0 and up, slider 0 to 20 | The largest error of a good line, in pixels of the source |
 | Reset (`analysisReset`) | button | | Sets the coefficients that Solve finds to their defaults and clears the error and Result. Keeps the lines |
-| Solve Error (`analysisError`) | double, 0, disabled | | The RMS distance of the points to their straight lines after the last Solve, in pixels of the source |
-| Result (`analysisResult`) | string, empty: a label on Natron, a disabled field on the other hosts | | What the last Solve did |
+| Solve Error (`analysisError`) | double, 0, disabled | | The RMS distance of the points to their straight lines after the last Solve or Find Lines, in pixels of the source |
+| Result (`analysisResult`) | string, empty: a label on Natron, a disabled field on the other hosts | | What the last of Solve, Detect and Find Lines did |
 | HiDPI (`hidpi`) | boolean, off | | Draws the overlay twice as large, for the hosts that don't say how dense the screen is |
 | Lines (`analysisLines`) | string, empty, secret | | The lines (section 6) |
 
@@ -155,15 +160,16 @@ least two lines of three points or more, and
 Lines of two points are drawn thinner, ignored by Solve, and never rejected. Solve is also enabled when the text of the
 lines can't be read, so that pressing it says why.
 
-**What the buttons write.** Each button is one undo step. Solve writes the coefficients, Solve Error and Result. A
-coefficient that has keys loses them and gets the value. The solver searches from the current coefficients and from the
-defaults, and keeps the best solution, so values set by hand can help but don't harm, and a second press gives
-practically the same answer. Reject deletes all the lines above Threshold at once and doesn't solve: the user presses
-Solve again. A line that the model folds has an infinite error, and is rejected.
+**What the buttons write.** Each button is one undo step. Solve writes the coefficients, Solve Error and Result. Detect
+writes the lines and Result, and Find Lines writes all of these. A coefficient that has keys loses them and gets the
+value. The solver searches from the current coefficients and from the defaults, and keeps the best solution, so values
+set by hand can help but don't harm, and a second press gives practically the same answer. Reject deletes all the lines
+above Threshold at once and doesn't solve: the user presses Solve again. A line that the model folds has an infinite
+error, and is rejected.
 
-**Messages.** An error is shown with `sendMessage`, begins with "Solve: ", and leaves the coefficients alone. Everything
-else goes to Result, which doesn't interrupt the work. Result is made of short sentences, with what the user should know
-before trusting the solution first:
+**Messages.** An error is shown with `sendMessage`, begins with the name of the button, as in "Solve: ", and leaves the
+coefficients alone. Everything else goes to Result, which doesn't interrupt the work. Result is made of short sentences,
+with what the user should know before trusting the solution first:
 
 ```text
 1 line is off by more than 10 px.
@@ -184,8 +190,9 @@ be infinite.
 Natron shows Result as a label, which doesn't wrap, so each sentence is on a line of its own, and a long list of uncertain
 values takes several. The other hosts show a text field with a single line.
 
-Result and Solve Error describe the last Solve. They don't change with Model or Lens, which would add an undo step,
-while the colours of the lines do. These are the messages, and the sentences that begin Result when they apply, in this order:
+Result describes the last of Solve, Detect and Find Lines, and Solve Error the last solve. They don't change with Model
+or Lens, which would add an undo step, while the colours of the lines do. These are the messages, and the sentences that
+begin Result when they apply, in this order:
 
 | Case | Where | Text |
 |---|---|---|
@@ -196,13 +203,15 @@ while the colours of the lines do. These are the messages, and the sentences tha
 | Lines above Threshold | Result | 1 line is off by more than 10 px. |
 | Fewer than 4 lines used | Result | Few lines: draw more, near the edges of the image. |
 | No distortion seen, all the lines through the center | Result | Lines through the center don't show distortion. Draw some near the edges of the image. |
+| 4 lines or more, in less than a quarter of the image | Result | The lines cover a small part of the image: add some elsewhere. |
 | No distortion seen, otherwise | Result | The lines are already straight. |
 | Coefficients that the lines don't determine | Result | Uncertain value: Center y. |
 | The same, with an anamorphic lens, 3DE Classic or a 3DE4 anamorphic model | Result, after it | Oblique lines help to tell them. |
-| Lines edited after a solve | Result, alone | Lines changed since the last solve. |
+| Lines edited after a solve | Result, alone, or after "Detected …" (section 7.1) | Lines changed since the last solve. |
 
-The sentence on the uncertain values is left out when one of the two "no distortion" messages is there, since that one
-explains it.
+The part of the image that the lines cover is the area of the box around all the points used, on all the frames, over
+that of the format. Section 4.3 says what this sentence is worth. The sentence on the uncertain values is left out when
+one of the two "no distortion" messages is there, since that one explains it.
 
 ## 3. Drawing in the viewer
 
@@ -219,13 +228,18 @@ the black area around an image that a strong distortion folds, where the inverse
 one of the points of a move has none, no point moves.
 
 **The pen.** A point is under the pen when it is within 6 screen pixels along both axes, and a segment when it is within
-6 screen pixels. A point wins over a segment, and the nearest one wins.
+6 screen pixels. A point wins over a segment, and the nearest one wins. Two lines may have a point at the same place, for
+two sides of a window for instance. The pen then takes the point that is selected, or else that of a line with a selected
+point, or else that of the line that was drawn first: to move or delete the point of the other line, click one of its
+segments first. A line of one point has no segment, so its point goes before all these: a click of Add Line goes on with
+it, and Remove Point deletes it. An edit of one line doesn't change the other.
 
 | Tool | Action | Effect |
 |---|---|---|
 | Add Line | click | Starts a line on this frame, or adds a point at the end of the line being drawn |
 | | press, drag, release | The point goes where the button is released |
-| | click on the first or last point of a line, when none is being drawn | Goes on with that line, from that end |
+| | click on the first or last point of a line, when none is being drawn | Starts a line exactly there, with a point of its own, which doesn't follow a drag |
+| | click on the only point of a line that was ended there | Goes on with that line |
 | | second click of a double click | Nothing |
 | Select | click on a point, or on a segment | Selects the point, or the whole line, alone |
 | | Shift + click | Adds it to the selection, or takes it out |
@@ -234,6 +248,8 @@ one of the points of a move has none, no point moves.
 | | click on an empty place | Selects nothing |
 | Add Point | click on a segment | Inserts a point there; a drag moves it |
 | Remove Point | click on a point | Deletes it and joins its neighbours. A line left with one point is deleted |
+
+To make a line longer, insert a point near its end with Add Point, then drag the end with Select.
 
 On a host with a selection rectangle of its own (Natron), a press on an empty place is left to the host, which then
 gives its rectangle to the plug-in. On a frame without lines, that press is left to every host.
@@ -312,6 +328,14 @@ asymmetric terms compensate each other. With 8 such lines clicked to 0.5 pixel, 
 average, and by 0.77 pixel with two oblique lines more. The curvatures of 3DE Classic and the terms of the 3DE4
 anamorphic models also need oblique lines. The user documentation must ask for at least two of them with these models and
 with an anamorphic lens, and for lines near the edges in all cases.
+
+Lines in a small part of the image fit it well, with a small error and often no uncertain value, and say little about the
+rest. Result warns when the box around the points is less than a quarter of the format. This was set on 2000 random
+charts of every size, whose points have a noise of 0.05 pixel, solved for the default model. Of the 77 corrections that
+are wrong by more than 2 pixels without an uncertain value, 70 get the warning, and so do 17 % of those that are right to
+1 pixel. With a limit of a half, all the wrong ones would get it, and 63 % of the right ones too. The sentence is not a
+measure of the error: it says where to add lines. On other random charts, it came on 24 of 61 wrong corrections: lines over 25
+to 35 % of the image, which get no warning, can still give an error of several pixels.
 
 ## 5. What is solved for each model
 
@@ -433,19 +457,20 @@ obsolete versions 2 to 4 don't get them. The renders are the same with and witho
 
 ### 6.3 What is asked of the host
 
-Drawing and solving read no image. The later parts do, and the OpenFX specification says where they may: in
+Drawing and solving read no image. Detect and Find Lines do, and the OpenFX specification says where they may: in
 `kOfxActionRender`-like actions, and "in the `kOfxActionInstanceChanged` and `kOfxActionEndInstanceChanged` actions with
 a `kOfxPropChangeReason` of `kOfxChangeUserEdited`" [[7]](#ref-7). A button gives that reason, and the overlay doesn't:
 when it writes a parameter, the reason is `kOfxChangePluginEdited`. So everything that reads the image is behind a
 button.
 
 Reading another frame than the current one also needs temporal access, which the host must have and the plug-in must ask
-for, on its descriptor and on the clip. LensDistortion doesn't ask for it, and must for Every N Frames of section 7. A
-host may cache a plug-in with temporal access differently, so this change is measured on Natron before it is made.
+for, on its descriptor and on the clip. Version 5 of LensDistortion asks for it, for Every N Frames of section 7, where
+the host supports it. Its renders still read only the current frame, and `getFramesNeeded` keeps its default, which says
+so.
 
 | The host lacks | Effect |
 |---|---|
-| Overlays | Lines can't be drawn. Solve still works on lines set by a script, and so will Detect |
+| Overlays | Lines can't be drawn. Solve still works on lines set by a script, and so do Detect and Find Lines |
 | The DrawSuite (OFX 1.4) | The OpenGL overlay is used |
 | OpenGL overlays | The DrawSuite overlay is used |
 | A viewer toolbar | The tool is chosen in the Analysis page |
@@ -453,59 +478,113 @@ host may cache a plug-in with temporal access differently, so this change is mea
 | Labels that change | Result is a text field, disabled |
 | The progress suite | No progress bar, and Detect and Find Lines can't be cancelled |
 | Temporal access | Only the current frame can be read |
+| Images in a button press | Detect and Find Lines refuse to run on DaVinci Resolve, which gives garbage there (see [README-hosts.txt](../README-hosts.txt)). Lines drawn by hand are solved as elsewhere |
 
 ## 7. Detecting a chart
 
-*To come.* The button Detect finds the points of a filmed chart and links them into lines. The *detected* lines of the
-frames that it reads are replaced, and the drawn ones stay, since they are the user's work.
+Code: [`LensChart.cpp`](LensChart.cpp), and [`LensSource.cpp`](LensSource.cpp) for the image.
+
+The button Detect finds the points of a filmed chart and links them into lines. The *detected* lines of the frames that
+it reads are replaced, even those that the user has edited since, and the drawn ones stay, since they are the user's
+work.
 
 ### 7.1 Parameters
 
-They go in the Analysis page before Solve Center:
+They are in the Analysis page, before Solve Center:
 
 | Label (name) | Type, default | Range | What it does |
 |---|---|---|---|
 | Chart (`analysisChart`) | choice, Checkerboard | Checkerboard, Dots, Lines | What to look for |
-| Spacing (`analysisSpacing`) | double, 0 | 0 and up, slider 0 to 200 | The smallest distance between neighbouring points, in pixels of the source. 0: found automatically |
-| Sensitivity (`analysisSensitivity`) | double, 0.5 | 0 to 1 | Higher finds weaker points, and more false ones |
-| Frames (`analysisFrames`) | choice, Current Frame | Current Frame, Every N Frames | Every N Frames: the current frame, then every N frames after it, to the end of the source |
-| N (`analysisFrameStep`) | integer, 5 | 1 and up | The step, enabled with Every N Frames |
+| Spacing (`analysisSpacing`) | double, 0 | 0 and up, slider 0 to 200 | The smallest distance between neighboring points, in pixels of the source. 0: all the sizes are tried |
+| Sensitivity (`analysisSensitivity`) | double, 0.5 | 0 to 1 | Higher finds weaker points, and more false ones. Find Lines uses it too (section 9.1) |
+| Frames (`analysisFrames`) | choice, Current Frame | Current Frame, Every N Frames | Every N Frames: the current frame, then every N frames after it |
+| N (`analysisFrameStep`) | integer, 5 | 1 and up, slider 1 to 50 | The step, enabled with Every N Frames |
 | Detect (`analysisDetect`) | button | | Enabled with a connected Source |
+| Find Lines (`analysisFindLines`) | button | | Section 9. Enabled with a connected Source |
 
-Detect is one undo step, for all the frames. It shows its progress, and a cancel changes nothing. Result says
-"Detected 391 points, 56 lines on 1 frame.". If no frame gives a line, the error is "Detect: no chart found. Try another
-Spacing or Sensitivity.", and nothing changes.
+Every N Frames stops at the last frame of the Source, or at that of the timeline if it comes first. Only the current
+frame is read when the host gives no access to the others, and when the Source has no end and the host doesn't say where
+the timeline ends.
+
+Detect doesn't solve: the user looks at the lines first. It is one undo step for all the frames. It shows its progress
+before each frame, and a cancel, which is also seen inside a frame, changes nothing. Result says "Detected 522 points,
+126 lines on 3 frames.", or "on 2 of 3 frames" if one shows no chart, and then "Lines changed since the last solve." if
+there was one.
+
+| Case | Error |
+|---|---|
+| No frame shows a chart | Detect: no chart found. Check Chart, or try another Spacing or Sensitivity. |
+| There is no image at any of the frames | Detect: the source has no image here. |
+| No Source (a script pressed the button) | Detect: connect the source first. |
+| DaVinci Resolve (section 6.3) | Detect: this host does not give the image of the source to a button press. Draw lines instead. |
+| The text of the lines can't be read | that of Solve (section 2) |
+
+After an error, no parameter has changed.
 
 ### 7.2 Method
 
-The detector takes a luminance image and gives lines. It makes no host call, so that it is tested alone.
+The detector takes a luminance image and gives lines. It makes no host call, so that it is tested alone. It looks for
+marks one by one, links those that the image shows to be neighbors, and keeps what forms a grid. The lengths below are
+in pixels, and the constants are at the top of [`LensChart.cpp`](LensChart.cpp#L52-L76).
 
-1. **Image.** Fetch the Source at the frame and full resolution, over its format. Take the Rec. 709 luminance of the
-   pixel values, 0 for a NaN, and for a float image the square root of its positive part, so that highlights don't
-   dominate. The pixel $(i, j)$ has its center at $(i + \tfrac12, j + \tfrac12)$.
-2. **Smoothing** with a Gaussian of standard deviation $\sigma_g$, in pixels, which gives $g$. For a checkerboard,
-   $\sigma_g = 3$. For dots and lines, $\sigma_g$ must be about the size of the mark: with a Spacing $S$, it is
-   $0.175 S$ for dots† and $0.1 S$ for lines†; without, the steps 3 to 6 run with $\sigma_g$ = 3, 6, 12 and 24, and the
-   result with the most points in its lattice is kept.
+1. **Image.** The Source is fetched at the frame and at the render scale of the action, over its format. The image is
+   the Rec. 709 luminance of the pixel values. For a float image, which is most often linear, it is the square root of
+   the positive part, so that highlights don't dominate. The pixel $(i, j)$ has its center at
+   $(i + \tfrac12, j + \tfrac12)$. The detector takes a NaN or infinite pixel as 0. The positions found go to pixels of the source at full
+   resolution. When the host attaches a transform to the image, the detector works on the image as it is, and the
+   transform is applied to the positions.
+   Bars and borders around the picture are left out first, as for Find Lines (section 9.1), since their sides would
+   move the marks nearby.
+2. **Smoothing** with a Gaussian of standard deviation $\sigma$, which gives $g$. With a Spacing $S$, $\sigma$ is that
+   of step 7. Without one, the steps 3 to 6 run at several scales, in the order below, and a scale is preferred to the
+   previous ones if it gives 10 % more points. A scale above a sixth of the smaller side of the image is skipped. For a
+   large $\sigma$, the image is first averaged by blocks so that $\sigma$ is less than 6 pixels, which saves time.
+
+   | Chart | $\sigma$ tried, in pixels |
+   |---|---|
+   | Checkerboard | 3, 1.5, 6 |
+   | Dots, Lines | 3, 4.2, 6, 8.5, 12, 17, 24, 34, 48, 2.1, 1.5 |
+
+   Two crossings of lines are linked only if they are more than $7 \sigma$ apart, so the smallest scale sets a limit to
+   a line grid. Without a Spacing, lines less than about 11 pixels apart aren't found, and lines less than 14 pixels
+   apart may be found only in part. With the Spacing typed, they are found down to about 9 pixels. Dots and squares are
+   found at 7 pixels without it.
+
 3. **Candidates.** With $H$ the Hessian of $g$, computed with central differences, a checkerboard corner is a local
-   maximum of $-\sigma_g^4 \det H$ where it is positive (a saddle). A dot, or the crossing of two thin lines, is a local
-   maximum of $\sigma_g^4 \det H$ where $\det H$ is positive, with $`\mathrm{tr}\, H`$ positive for a dark mark and
-   negative for a light one: both signs are tried, and the one with the most points in its lattice is kept. A local
-   maximum is taken over a square of half-side $\max(8, S/2)$ pixels. It is kept if it is above $`0.4 \cdot 0.04^{\,s}`$
-   times the 95th percentile of all the local maxima, for a Sensitivity $s$: 0.08 times at the default.
-4. **Subpixel position.** The gradient of the local quadratic vanishes at $\delta = -H^{-1} \nabla g$ from the pixel.
-   The point is dropped if a coordinate of $\delta$ is over 2 pixels.
-5. **Axes.** Among the 8 nearest neighbours of a point, find the pairs that are opposite: directions within 15° of
-   opposite, and lengths within 35 % of the longer one. The pair with the smallest sum of lengths gives the first axis,
-   and the next one whose direction is at more than 25° from it gives the second. A point with one pair has one axis.
-6. **Lattice.** Two points are linked when each names the other. On a checkerboard, the angles
-   $\tfrac12 \mathrm{atan2}(2 g_{xy}, g_{xx} - g_{yy})$ of two linked saddles must also differ by 90°, within 30°†,
-   since the corners alternate. On all the charts, the axes of two linked points must have directions within 20°† and
-   lengths within 25 %† of each other. Walk the largest connected set from one of its points and give integer
-   coordinates to each point, one step along an axis for each link. A point that gets two different coordinates is
-   dropped, and so are the links to it. A set of fewer than 12 points is no chart.
-7. **Lines.** The rows and the columns of the lattice with at least 4 points are lines. So are its diagonals, up to 8 in
-   each of the two directions: the longest ones, spread evenly.
+   maximum of $-\sigma^4 \det H$ where it is positive (a saddle). A dot, or the crossing of two thin lines, is a local
+   maximum of $\sigma^4 \det H$ where $\det H$ is positive, with $`\mathrm{tr}\, H`$ positive for a dark mark and
+   negative for a light one. A local maximum is taken over a square of half-side $\max(\sigma, S/2)$. It is kept if it
+   is above $`0.4 \cdot 0.04^{\,s}`$ times the 95th percentile of all the local maxima, for a Sensitivity $s$: 0.08
+   times at the default. The position is where the gradient of $g$ vanishes, by Newton's method from there, at most
+   $2\sigma$ away.
+4. **Marks.** The candidate must look like a mark on a circle around it ([`measureCircle`](LensChart.cpp#L558-L585)).
+   Around a corner, the image crosses the middle of its range exactly four times, and around a crossing there are
+   exactly four lines. In both cases, they are at least 30° apart, and opposite ones continue each other within 20°.
+   Around a dot, there is only background. This gives the directions of the edges or lines that leave the mark, and
+   removes most of the false candidates.
+5. **Links.** Two marks are neighbors if the image shows it ([`linked`](LensChart.cpp#L701-L765)). For a checkerboard or
+   lines, an edge or a line leaves each of them toward the other, within 15°, and is there at five places between them.
+   An edge must also have its bright side on the same side, which it changes at each corner, so that a corner isn't
+   linked to the second next one. Between two dots, there is background as light or as dark as around them.
+6. **Grid.** From a mark with two linked neighbors on opposite sides, in two directions more than 25° apart, the grid
+   grows a step at a time ([`grow`](LensChart.cpp#L850-L902)). Each step is predicted from the steps of the neighbors,
+   and the next mark must be linked and within a quarter of the step from there. So the grid follows the curvature and
+   the perspective. Then only complete cells are kept: four linked marks, with opposite sides of about the same length
+   (25 %) and direction (20°). The largest set of cells that share sides is the chart.
+   A mark that one grid has reached doesn't start another, so the time stays in proportion to the number of marks, even
+   on irregular dots that make no grid.
+7. **Final positions.** Each point is found again in the image that isn't reduced, where the gradient of a
+   Gaussian-smoothed image vanishes, with the best $\sigma$ for the distance $S$ to its nearest neighbor in the grid:
+   $0.1 S$ between 1.5 and 3 for a checkerboard, $0.175 S$ for dots and $0.1 S$ for lines, at least 1. A point that is
+   off by more than 4 % of a step from where a quadratic function of its neighbors puts it is removed
+   ([`removeStrays`](LensChart.cpp#L1151-L1205)): something in front of the chart may look like a mark near the right
+   place. A chart has at least 12 points, over 3 rows and 3 columns.
+8. **Lines.** The rows and the columns with at least 4 points are lines. So are the diagonals, up to 8 in each of the
+   two directions, spread evenly among those with at least half the points of the longest one.
+
+The prototype of this method linked marks by their distances alone. On photographs of a board held by hand, it found 130
+to 180 points for 54 inner corners, and the false ones spoiled the solution. Steps 4 and 5 look at the image instead,
+and remove them all. The strays of step 7 are for a chart that is partly hidden.
 
 The diagonals are what makes a chart useful for an anamorphic lens. When the chart faces the camera squarely, its rows
 and columns are horizontal and vertical, and they don't determine the asymmetric terms (section 4.3), however many they
@@ -526,29 +605,42 @@ Cy06, Cx26, Cy26, Cx46, Cy46, Cx66, Cy66 = 0.004, 0.003, 0.001, -0.001, 0.001, 0
 
 ### 7.3 What was measured
 
-A prototype of steps 2 to 5 and of the rows and columns was run on synthetic HD images, with squares of 80 pixels,
-K1 = -0.12, K2 = 0.02, and a noise of 0.01 for a contrast of 0.8 unless stated:
+`functional_lensdistortion_chart` draws charts in HD, distorts them, and detects them. Unless stated, the points are 80
+pixels apart, K1 = -0.12 and K2 = 0.02, and the noise is 0.01 for a contrast of 0.8. *Found* counts the true points that
+are well inside the image, and the map error is that of the default model solved on the lines (section 10.1).
 
-| Image | Points found | Median position error | Map error after Solve |
+| Image | Checkerboard: found, median error, map error | Dots | Lines |
 |---|---|---|---|
-| Checkerboard | 391 of 391 | 0.028 px | 0.005 px |
-| Checkerboard, blur of 2 px, noise of 0.05 | 391 of 391 | 0.069 px | 0.011 px |
-| Checkerboard, tilted | 508 of 508 | 0.017 px | 0.007 px |
-| Checkerboard, tilted, lens off center | 518 of 518 | 0.018 px | 0.007 px |
-| Dots of radius 20 px, $\sigma_g$ = 14 | 364 of 376 | 0.053 px | 0.018 px |
-| Lines 5 px wide, $\sigma_g$ = 8 | 364 of 376 | 0.031 px | 0.015 px |
+| Plain | 375 of 375, 0.024 px, 0.004 px | 325 of 325, 0.055 px, 0.018 px | 375 of 375, 0.029 px, 0.010 px |
+| Blurred by 2 px, noise of 0.05 | 375 of 375, 0.072 px, 0.018 px | 325 of 325, 0.065 px, 0.019 px | 375 of 375, 0.097 px, 0.019 px |
+| Tilted, lens off center | 345 of 345, 0.017 px, 0.003 px | 315 of 315, 0.093 px, 0.020 px | 345 of 345, 0.030 px, 0.011 px |
+| Strong barrel | 555 of 571, 0.016 px, 0.009 px | 511 of 523, 0.099 px, 0.064 px | 555 of 571, 0.037 px, 0.038 px |
+| Partly covered | 311 of 323, 0.022 px, 0.010 px | 262 of 273, 0.055 px, 0.016 px | 268 of 274, 0.029 px, 0.036 px |
+| Points 20 px apart | 1445 of 1445, 0.034 px, 0.013 px | 1445 of 1445, 0.016 px, 0.005 px | 1445 of 1445, 0.096 px, 0.011 px |
 
-The missing points are at the border. With $\sigma_g$ = 3 on the lines, the false points outnumber the true ones, so the
-scale matters.
+On about 300 random scenes of each type (size, tilt, rotation, lens, blur, noise, things in front), which were not used
+to set the constants, no point got a wrong place in the chart. The median share of the points found was 99 % for
+checkerboards, 98 % for dots and 96 % for lines. Lines are the hardest: a tenth of the scenes gave less than 27 % of the
+points. A mark was more than 2 pixels off in 9 scenes of dots and 9 of lines.
 
-On photographs, these steps are not enough. On four images of 640 by 480 pixels of a board held by hand (`left01.jpg`,
-`left02.jpg`, `left03.jpg` and `left12.jpg` of the OpenCV samples), the prototype finds 130 to 180 points for 54 inner
-corners, and the false ones spoil the solution. The checks of step 6 are there for this, and were not tried. They must
-be settled on photographs before Detect is released.
+On photographs, all the 54 corners were found, and nothing else, in 26 images of 640 by 480 pixels of a board held by
+hand (the OpenCV samples). On 15 photographs of charts of dots, 13 gave all their 49 points. Only one photograph was
+tried for lines. None of the 111 photographs without a chart gave one, for any type.
 
-A chart that covers a quarter of the image also says little about its corners. With good lines on these four
-photographs, the solver's correction is 2.3 pixels RMS and 13 pixels at worst from the calibration that OpenCV publishes
-for this camera, whose distortion reaches 57 pixels. The user documentation must ask to fill the frame with the chart.
+A chart that covers a quarter of the image says little about its corners. With the lines of four of these photographs
+(`left01.jpg`, `left02.jpg`, `left03.jpg` and `left12.jpg`), the error of Solve is 0.07 pixel, but the correction
+differs from the calibration that OpenCV publishes for this camera, whose distortion reaches 57 pixels: by 0.06 pixel
+RMS up to 0.6 half-width from the center, 0.8 pixel up to 1 half-width, and 2 pixels in the corners. So the hint of
+Chart asks to fill the image with the chart, and Result says when the chart covers less than a quarter of it.
+
+Bars on the sides of the image, or a border, change neither the share of the points found nor their errors. Kept in the
+image, they would move dots and crossings by up to several pixels, and light dots near them would get a wrong place.
+
+Detecting takes 0.04 to 0.3 second for an HD image and 0.2 to 1.2 seconds in 4K, on one core. Lines and noise take the
+most. Small irregular dots, as on gravel, take longer: 2.4 seconds in 4K and 13 in 8K. When a side of the image is plain,
+such as the background around a chart, the search for a bar there adds about 0.2 second in HD and 0.8 in 4K, and up to
+three times that if it finds some. The detector asks for a cancel several times a second in every step, except that the
+search for bars may take one or two seconds between two questions in 8K.
 
 ## 8. Snapping points to edges
 
@@ -558,45 +650,94 @@ lines with a selected point, or for all the lines of the current frame if nothin
 the image can't be read from the overlay (section 6.3). It is one undo step, enabled with a connected Source and lines.
 It moves the points of drawn lines only, and Solve is pressed after it.
 
-For each point $d$ of a line:
+The edges are those of Find Lines (section 9.1), detected in the image of the frame. For each point $d$ of a line:
 
 1. The direction $t$ of the line at $d$ is that from the point before to the point after, or to the only neighbour at an
    end. The normal is $\nu$, perpendicular to $t$ in the original image, in pixels.
-2. The luminance of section 7.2, step 1, is sampled at $`d + a\,\nu + b\,t`$ with a bilinear filter, for
-   $a = -7, -6, \dots, 7$ and $b = -2, \dots, 2$ pixels, and averaged over $b$, which gives $f(a)$.
-3. The contrast is $e(a) = \lvert f(a + 1) - f(a - 1) \rvert / 2$ for $\lvert a \rvert \le 6$, and $a^\ast$ its largest
-   value.
-4. The edge is clear if $\lvert a^\ast \rvert \le 5$, if $e(a^\ast)$ is at least 1.5† times any other local maximum of
-   $e$, and if it is at least 0.01†. If not, the point stays where it is.
-5. The parabola through the three samples around $a^\ast$ gives the position, and the point moves by
-   $`(a^\ast + \epsilon)\,\nu`$:
+2. The point goes to the nearest place where an edge crosses the normal, up to 5† pixels from $d$. This place is on the
+   curve that joins the points of the edge, not only on one of them. The point only moves across its line.
+3. An edge that crosses the normal at less than 45° doesn't follow the line, and is ignored.
+4. The two sides of a thin thing, such as a cable, are two edges, and the points of its line would go to one or the other.
+   So if another edge, whose bright side is the opposite one, crosses the normal less than 5† pixels from that place, the
+   point stays where it is, as when there is no edge.
 
-```math
-\epsilon = \frac{e(a^\ast - 1) - e(a^\ast + 1)}{2 \left( e(a^\ast - 1) - 2 e(a^\ast) + e(a^\ast + 1) \right)} .
-```
-
-All the moves are computed from the positions before the button, so that they don't depend on the order. A thin bright
-or dark line has two edges of the same contrast: the 1.5 rule leaves its points where they were clicked. Result says
+All the moves are computed from the positions before the button, so that they don't depend on the order. Result says
 "Moved 18 of 21 points to an edge.".
 
 ## 9. Finding the lines
 
-*To come.* The button Find Lines (`analysisFindLines`) makes the method automatic on a shot with buildings or rooms,
-after [[1]](#ref-1). It reads the frames chosen by Frames and N (section 7.1), detects their edges once in the original
-images, then alternates between cutting the edges into straight segments and solving.
+Code: [`LensFindLines.cpp`](LensFindLines.cpp), [`EdgeDetector.cpp`](EdgeDetector.cpp) and [`ImageBars.cpp`](ImageBars.cpp).
+
+The button Find Lines makes the method automatic on a shot with buildings or rooms, after [[1]](#ref-1). It reads the
+frames chosen by Frames and N (section 7.1), detects their edges once in the original images, then alternates between
+cutting the edges into straight segments and solving.
 
 ### 9.1 The edges
 
-The edge detector is specified separately. It is written from the literature [[8]](#ref-8) and not from existing code.
-What Find Lines needs from it is this interface:
+[The edge detector of LensDistortion's analysis](EdgeDetector.md) describes the detector, which was written from a
+specification of the published method [[8]](#ref-8), without its program ([its sources](EdgeDetector.md#9-sources)). It
+takes the luminance of section 7.2, step 1, and gives curves of points that are about a pixel apart and placed to better
+than 0.1 pixel on a clean edge.
 
-- **Input:** the luminance of section 7.2, step 1, as a float image with its size.
-- **Output:** a list of chains. A chain is an ordered list of points in pixels, with the center of the pixel $(i, j)$ at
-  $(i + \tfrac12, j + \tfrac12)$, and a flag for a closed one. Two consecutive points are at most 2 pixels apart, a
-  chain doesn't branch, and an edge gives one chain, not one for each of its sides.
-- **Accuracy:** better than 0.1 pixel RMS on a clean straight edge. The detector of [[1]](#ref-1) has 0.05 pixel without
-  noise and 0.3 pixel at a signal to noise ratio of 18 dB.
-- **Behaviour:** the same input gives the same output, and there is no host call.
+The image is smoothed by a Gaussian of 1 pixel. An edge is kept from where its gradient is above a low threshold, if it
+reaches a high one somewhere. They are 0.015 and 0.05 at the default Sensitivity, for a luminance from 0 to 1, where a
+sharp step of height $h$ has a gradient of $0.64\,h$. So a contour must reach a contrast of 8 %, and is followed down to
+2.3 %. Both are multiplied by $4^{1 - 2s}$ for a Sensitivity $s$: 4 times more at 0, and 4 times less at 1. They were
+chosen on 240 drawn scenes of eight kinds (barrel and pincushion lenses, facades, noise, few lines among many arcs, a
+small image), with the default model. The table gives the median map error of each kind, averaged over the kinds
+(geometric mean), then the number of scenes above 1 pixel and the number where Find Lines gives up:
+
+| Low, high | Map error | Above 1 px | No result |
+|---|---|---|---|
+| 0.0075, 0.025 | 0.31 px | 17 | 0 |
+| **0.015, 0.05** | 0.31 px | 17 | 0 |
+| 0.03, 0.1 | 0.35 px | 19 | 0 |
+| 0.06, 0.2 | 0.53 px | 66 | 28 |
+
+**Bars.** A letterbox, a pillarbox or a black border is straight in the distorted image, not in the scene, and its edges
+are the longest ones of all. If they stayed, they would say that the lens has no distortion, with a very small error,
+and the real lines, which are bent, would be dropped. So the bars are left out of the image before its edges are
+detected. [`withoutBars`](ImageBars.cpp#L241-L311) does it, for Detect too, with two rules that are tried on each side
+of the image. A side is cut twice at most, by at most 40 % of the image in all. A bar may have two parts, such as a thin
+border around a letterbox, and on level stripes, such as siding or blinds, each stripe would pass for the next bar:
+there, two stripes at most are lost on a side. After a cut, the other sides are tried again, since an edge of the scene
+that meets the side of a bar may have hidden theirs, and a bar may be clean only without the one that it meets in a
+corner. The edges are detected three times at most for that, for each of the sensitivities below.
+
+*A clean bar* ([`cleanBarWidth`](ImageBars.cpp#L104-L137)) is made of rows or columns that are each uniform, within 5 % of
+the range of the values of the image (1 for Find Lines), and ends by a step of as much, from one row to the next, along
+at least a quarter of the side. Two more rows are left out, since an image that was resized with its bars mixes them with
+the picture.
+
+*A bar that isn't clean* ([`barWidth`](ImageBars.cpp#L181-L222)), by its noise or the ripples of a compression, is found by
+its side. The first edge point that is met from the side of the image is taken at each position along it, and the
+line parallel to the side that holds the most of these points is looked for, rather than the nearest one, which may be an
+edge of a logo in the bar. There is a bar up to that line if
+
+- the line is straight: at least 70 % of the points that are within 10 pixels of it are within a band of half a pixel,
+  which the lens leaves to few lines of the scene;
+- these points cover at least 5 % of the larger side of the image;
+- the bar is plain, whatever its brightness: the means of squares of 16 pixels are within 0.025 of their median over 90 %
+  of its area. The 8 pixels along the line, where a compression leaves ripples, don't count.
+
+The edges are those of the default Sensitivity, since at a higher one the noise of a bar has edges too. At a higher
+Sensitivity, fainter bars are looked for after that, on the sides that were cut once at most.
+
+*What isn't a bar.* A plain sky or wall at the side of the image usually stays, since what it meets is bent by the lens, not
+level, or too short. But it is cut if it ends at a level and straight edge, such as a roof or the top of a sign near the
+middle of a lens with little distortion: nothing in the image tells it from a bar. That edge is lost, with what is in the
+plain part. On 360 drawn scenes of signs and roofs, all level and on a plain background, 225 are cut. Three of these get a
+map error that is larger by more than 0.5 pixel, 5.8 pixels instead of 0 for the worst, and none loses its result.
+
+On the 240 scenes below with random bars (letterbox, pillarbox, border, one side only, grey or white, noisy, rippled),
+one image keeps an edge of its border, which has 2 pixels and strong ripples, where 224 were wrong by more than 1 pixel
+when the bars stayed. Without bars, nothing is cut from any of these scenes. On 972 drawn charts with clean bars of 1 to
+70 pixels, no point is more than 0.5 pixel off, as without bars. Each rule alone fails on one of the two sets: the first
+one misses the noisy bars, and the second one the sides that dots touch.
+
+**Many frames.** An edge whose box has a diagonal shorter than the shortest segment ($L$ of section 9.2) can't give any,
+and is dropped as soon as its frame is read. Of the others, the longest are kept, up to 4 million points for all the
+frames, which take 64 MB. A frame of 4K full of detail has ten times less.
 
 ### 9.2 The loop
 
@@ -614,21 +755,41 @@ flowchart TD
     F -- yes --> H["Longest segments become detected lines, last Solve"]
 ```
 
-**Stages.** The first radial coefficient (stage 0 of section 5) is solved alone until the loop settles, then with the
-center, then all the coefficients. With all of them from the start, the lines that are not straight in the scene could
-lead the solution away while they are still there. With Solve Center off, the second stage is skipped. The other
-coefficients keep their current values, and the first round starts from the current coefficients.
+**Stages.** The coefficients of stage 0 of section 5, the first radial one for most models, are solved alone until the
+loop settles, then those of the next stage with them, and so on up to all the coefficients. With all of them from the
+start, the lines that are not straight in the scene could lead the solution away while they are still there. The
+coefficients of the later stages keep their current values until their turn. The first round starts from the current
+coefficients or from the defaults: those that leave the edges in the longer segments, measured by the sum of the squares
+of their lengths. Coefficients that are far off break every edge, and short segments look straight with almost any
+coefficients. If the loop fails from the first ones, it runs again from the others. So from random coefficients, 40
+scenes out of 40 give the same error as from the defaults, with the default model and with the fisheye. With Solve
+Center off, the center is never solved.
 
-**Cutting.** The points of each chain go to their undistorted positions with the current coefficients. A piece is
+**Cutting.** The points of each edge go to their undistorted positions with the current coefficients. A piece is
 accepted as a segment if no point is farther than $T$ from the straight line through its two ends, with the distance of
 section 4.1; else it is cut at the farthest point, and its two parts are tried in turn. Consecutive segments that would
 be accepted as one are joined. Then 5 points are dropped at each end of a segment, since smoothing rounds the corners,
-and a segment shorter than the length $L$ is dropped.
+and a segment shorter than the length $L$ is dropped. A closed edge starts at its farthest point from any of its points,
+which is a corner for a polygon. An edge of more than 1000 points is first cut into parts of about 1000, which are
+joined again where it is straight: a texture can give very long edges that are cut everywhere, and the time would grow
+as the square of their length.
 
 **The first values** of [[1]](#ref-1) are 0.4 pixel and 60 pixels, for images of 640 by 480 pixels. Both must grow with
 the image, because the bend of a line does: $`T_0 = 0.4\, M / 640`$ and $`L = 60\, M / 640`$, that is 1.2 and 180 pixels
 in HD. If $T_0$ stayed at 0.4 pixel in HD, a horizontal line near the border would be cut into pieces of 160 pixels with
 K1 = -0.12, all too short, whereas 1.2 pixels gives pieces of 277 pixels.
+
+**Solving.** The points of a segment are averaged by groups of 20 consecutive ones, at least 3 groups, which makes the
+solver much faster and loses nothing. On a busy image, a round solves the 200 longest segments only, and the groups are
+larger when they would be more than about 4000 in all. The first round of a stage searches from the current values and
+from the defaults, as the button Solve. The next ones only refine its result, so they search from it alone, and from the
+defaults if that fails. On the 240 scenes, neither changes the accuracy.
+
+**Time.** In 4K with 300 edges, the loop takes 0.14 to 1 second, depending on the model, and 3 seconds for PanoTools,
+whose map has no closed form. This isn't a bound: on three 4K images full of stripes, it takes 5 to 7 seconds for
+PanoTools, 2 to 7 for 3DE4 Anamorphic Degree 6 and 0.3 for the default model, and other images may take several times
+longer. A cancel is seen within about half a second in 4K all the same, since the solver looks for it each time it tries other
+coefficients.
 
 **Tightening.** Before the correction, $T$ must allow for the curvature that the distortion gives to a good line. After
 it, only the noise of the edges is left. So after each solve, with the distances $r$ of all the points of the segments
@@ -636,16 +797,20 @@ to their fitted lines,
 
 ```math
 T \leftarrow \min\left( T,\; \max\left( T_{\min},\; \kappa \cdot 1.4826 \cdot \mathrm{median} \lvert r \rvert \right) \right),
-\qquad \kappa = 5^\dagger, \quad T_{\min} = 0.25^\dagger \text{ pixel} .
+\qquad \kappa = 7, \quad T_{\min} = 0.5 \text{ pixel} .
 ```
 
 The factor 1.4826 makes the median of a Gaussian noise its standard deviation. $\kappa$ is large because a segment is
 refused for its worst point: with 1000 points of independent Gaussian noise, at least one is beyond 3 standard
-deviations in 93 % of the segments, beyond 4 in 6 %, and beyond 5 in less than 0.1 %. $T_{\min}$ is $\kappa$ times 0.05
-pixel, the accuracy of the detector of [[1]](#ref-1). $T$ never grows, also from one stage to the next.
+deviations in 93 % of the segments, beyond 4 in 6 %, and beyond 5 in less than 0.1 %. The errors of an edge are not
+Gaussian: where another edge comes near, or where the contrast is low, a few points are farther. With $\kappa$ = 5 and
+$T_{\min}$ = 0.25 pixel, which the Gaussian noise alone would allow, good lines are cut and the map error is 30 %
+larger. $T$ never grows, also from one stage to the next.
 
-**The end.** A stage settles when the RMS of $r$ changes by less than 1 %† from one round to the next, or after 20
-rounds. The RMS and not the sum of squares is compared, since the number of points changes between rounds.
+**The end.** A stage settles when the RMS of $r$ changes by less than 1 % from one round to the next, when it rises
+while $T$ stays the same, or after 20 rounds. In the second case, the longest segments of a busy image keep changing
+places, and going on doesn't make the result better: the scenes have the same errors with 8 rounds on average as with
+11. The RMS and not the sum of squares is compared, since the number of points changes between rounds.
 
 Each round does two things that a single pass can't. Lines that the distortion had broken into pieces become one long
 segment, which says more about the distortion. And curves that had passed as straight under the first tolerance are
@@ -655,10 +820,29 @@ dropped.
 
 The 100 longest segments become detected lines. They replace the detected lines of these frames, as in section 7. Each
 is reduced to at most 20 points, by averaging as many groups of consecutive points of equal size: this keeps the text
-short and the noise low, and the bend within a group is negligible. A last Solve, on these lines and the drawn ones,
-sets the coefficients, Solve Error and Result, in the same undo step. Reject then removes the segments that follow real
-curves. If a round has too few segments to solve, the error is "Find Lines: not enough straight edges found. Draw lines
-instead.", and nothing changes. Progress and cancel are as for Detect.
+short and the noise low, and the bend within a group is negligible. A last Solve, on all the lines of the node, sets the
+coefficients, Solve Error and Result, in the same undo step. Result is that of Solve (section 2), with "Found 33 lines
+on 1 frame." after the warnings. Reject then removes the segments that follow real curves.
+
+Progress and cancel are as for Detect, also during the loop. These are the errors besides those of section 7.1, and they
+leave all the parameters as they were:
+
+| Case | Error |
+|---|---|
+| A round has too few segments to solve | Find Lines: not enough straight edges found. Try a higher Sensitivity, or draw lines instead. |
+| The model can't straighten the segments without a fold | Find Lines: no valid correction found for the edges of this image. Check that the model fits this lens, or draw lines instead. |
+| The segments are solved, but not with the other lines of the node | Find Lines: no valid correction found with the lines already there. Check the lines drawn by hand and those of the other frames. |
+
+### 9.4 What was measured
+
+On the 240 scenes, the median map error is 0.31 pixel, averaged as above, 17 scenes are above 1 pixel, and none is
+without a result. The worst kinds are small images of 640 by 480 pixels, whose lines are short (0.54 pixel), and scenes
+with few lines among many arcs (0.49 pixel). Without noise and clutter, the error is 0.015 pixel.
+
+Of four photographs of buildings, two with barrel and pincushion distortions of 8.5 and 9.7 pixels, one with a wavy
+distortion of 2 pixels, and one with a pincushion distortion of 4.4 pixels, all give lines on the buildings and a
+corrected image where they look straight. A panorama, whose straight things are curved by the projection, gives "not
+enough straight edges found". There is no ground truth for these.
 
 ## 10. Tests and expected numbers
 
@@ -749,18 +933,31 @@ center, and that each model distorts in the same way when the bottom left corner
 - **Natron**, in Natron-Tests: draw two lines, drag a point, delete a line, undo and redo each, solve, undo the solve,
   the same on the corrected image, then save and load the project.
 
-### 10.4 The tests of the later parts
+### 10.4 The tests of Detect and Find Lines
 
-- **Detect**, without a host: the images of section 7.3, generated by the test. At least 95 % of the points, no false
-  point in the lattice, a median error under 0.1 pixel, and a map error under 0.05 pixel, 0.1 pixel for the noisy one.
-  For an anamorphic lens and a square-on checkerboard, a map error under 0.1 pixel, which fails without the diagonals.
-  An image without a chart gives no line. On the four photographs, no false point and at least 40 of the 54 corners†.
-- **Snap to Edge**: points displaced by up to 3 pixels from a synthetic step edge, blurred by 1 pixel, with a noise of 1
-  % of its contrast, end within 0.1 pixel RMS of it. Points on a uniform image and on a thin line don't move.
-- **Find Lines**: a synthetic scene of 20 straight edges and 3 arcs, with K1 = -0.12 and K2 = 0.02. An edge that the
-  first round breaks is one segment in the last; $T$ never grows; an arc that passes the first round is dropped; the map
-  error is smaller than after one round, and under 0.3 pixel†.
-- **hostDemo** presses each button on a generated image and reads the coefficients in its report.
+- **Detect**, without a host (`functional_lensdistortion_chart`): the images of section 7.3 and random scenes. At least
+  95 % of the points of the images, no false point, and bounds on the errors just above those of section 7.3. For an
+  anamorphic lens and a square-on checkerboard, the map error is 0.012 pixel, and 0.52 pixel without the diagonals. An
+  image without a chart gives no line. Bars and a thin border change nothing, a cancel is obeyed at once in every
+  step, and the work on irregular dots is bounded.
+- **The edge detector** (`functional_lensdistortion_edges`): see [its document](EdgeDetector.md).
+- **Find Lines**, without a host (`functional_lensdistortion_findlines`): 12 straight edges and 3 arcs, with K1 = -0.12
+  and K2 = 0.02, then drawn scenes. An edge that the first round breaks is one segment in the last, $T$ never grows, no
+  arc is left, and the map error goes from 4 pixels after the first round to less than 0.02 pixel. On a drawn scene with
+  a noise of 0.5 %, it goes from 5.4 to 0.045 pixel, and with clutter and a noise of 2 %, from 6.4 to 0.13 pixel. With
+  bars of several kinds (black, grey, noisy, compressed, on one side, a thin border) around a scene, it ends at 0.02 to 0.07
+  pixel, and dark or plain parts of the scene that aren't bars are kept. The test also checks that the corners are
+  dropped, the order of the stages, starts that are far off, the result when the undistorted image is scaled, the limits
+  on the number of lines and on the time, and the cancel.
+- **The buttons**, on a fake host (`overlay_host.cpp`): one undo step, the progress, a cancel that changes nothing, when
+  they are enabled, and that they refuse to run under the name of DaVinci Resolve.
+- **hostDemo** (`functional_lensdistortion_detect`): `hostdemo_detect.py` draws the three charts and a street in linear
+  light, and distorts them with LensDistortion itself. In a new instance, Detect then Solve must give that lens back
+  within 0.2 pixel, and Find Lines within 2 pixels: they measure 0.07 to 0.10 pixel, and 1.0 to 1.2 pixels. This is
+  the largest distance between the two STMaps, which also counts what lines can't see, such as a small change of
+  perspective. So it is several times the map error, and the bound of 2 pixels fits this street only. The street is also
+  read 12 times darker, and with a letterbox. The test also reads several frames, replaces detected lines and keeps drawn
+  ones, and checks the errors.
 
 ## 11. Known limits
 
@@ -773,6 +970,23 @@ center, and that each model distorts in the same way when the bottom left corner
 - **One lens for all the frames.** A zoom or a focus pull needs one node for each setting.
 - **A long text.** Detected charts on many frames make a parameter of 13 KB for each frame or more. Its effect on
   saving, undo and dragging was not measured.
+- **Undo in some builds of Natron.** Each button is one undo step, but a bug of Natron, in the builds without its fix, can
+  undo two buttons pressed one after the other together, such as Find Lines and Reject.
+- **Edited detected lines are replaced** by the next Detect or Find Lines on their frame, since they are still detected
+  lines. Undo brings them back.
+- **Find Lines needs long edges.** An edge must be at least as long as a tenth of the image, without a gap. On the
+  facade of [the tutorial](LensDistortion-tutorial.md), whose straight things are rows of separate windows, it finds
+  nothing, whatever the Sensitivity: a person sees that the windows are aligned, and the edges don't. Lines must then be
+  drawn.
+- **Find Lines trusts long edges.** A curve that is nearly straight, such as a sagging cable or a cornice in an
+  old building, may pass for a line. Its error is often small, so a look at the lines is worth more than Result.
+- **Only plain and level bars are left out** (section 9.1). A bar that is tilted, or that carries a logo or a timecode over
+  more than a tenth of its length, may stay, as may a very thin border with strong ripples. For Find Lines, its side is then
+  a line of the scene, and pulls the solution toward no distortion, with a small error. So do other straight things added
+  to the image, such as a frame line or the box of a caption. Their lines must be deleted, or the image cropped first. For
+  Detect, such a bar may move the dots and the crossings that it touches.
+- **A plain part of the picture may be taken for a bar**, if it ends at a level and straight edge (section 9.1). Find Lines
+  then loses that edge, and Detect may lose the outer row of a chart without distortion.
 - **Pixels that are not square** weigh the errors along $x$ and $y$ differently, as section 2 says.
 
 ## References

@@ -97,11 +97,12 @@ testHits()
 {
     const Lines lines = someLines();
     const std::vector<ShownLine> shown = showLines(lines, 1., identityView(), kOnePixel);
+    const Selection none = emptySelection(lines);
 
     check(shown.size() == 2 && shown[0].line == 0 && shown[1].line == 2, "the lines of the other frames are not shown");
-    check(isHit(hitPoint(shown, {203., 104.}, kOnePixel, kTolerance), 0, 1, -1), "a point near the pen");
-    check(!hitPoint(shown, {207., 100.}, kOnePixel, kTolerance).valid(), "not one 7 pixels away");
-    check(!hitPoint(shown, {100., 300.}, kOnePixel, kTolerance).valid(), "nor one of another frame");
+    check(isHit(hitPoint(shown, none, {203., 104.}, kOnePixel, kTolerance), 0, 1, -1), "a point near the pen");
+    check(!hitPoint(shown, none, {207., 100.}, kOnePixel, kTolerance).valid(), "not one 7 pixels away");
+    check(!hitPoint(shown, none, {100., 300.}, kOnePixel, kTolerance).valid(), "nor one of another frame");
     check(isHit(hitSegment(shown, {250., 104.}, kOnePixel, kTolerance), 0, -1, 1), "a segment near the pen");
     check(isHit(hitSegment(shown, {196., 300.}, kOnePixel, kTolerance), 2, -1, 0), "of the second line, with its index in all the lines");
     check(!hitSegment(shown, {250., 107.}, kOnePixel, kTolerance).valid(), "not one 7 pixels away");
@@ -110,14 +111,28 @@ testHits()
     // zoomed out 4 times along x and 2 times along y
     const OfxPointD scale = {4., 2.};
     const std::vector<ShownLine> small = showLines(lines, 1., identityView(), scale);
-    check(isHit(hitPoint(small, {220., 110.}, scale, kTolerance), 0, 1, -1), "the tolerance is in screen pixels");
-    check(!hitPoint(small, {220., 114.}, scale, kTolerance).valid(), "along each axis");
+    check(isHit(hitPoint(small, none, {220., 110.}, scale, kTolerance), 0, 1, -1), "the tolerance is in screen pixels");
+    check(!hitPoint(small, none, {220., 114.}, scale, kTolerance).valid(), "along each axis");
     check(isHit(hitSegment(small, {250., 110.}, scale, kTolerance), 0, -1, 1), "for a segment too");
     check(!hitSegment(small, {250., 114.}, scale, kTolerance).valid(), "along each axis");
 
     // two points close to each other
     const std::vector<ShownLine> close = showLines({lineAt( 1., { {0., 0.}, {5., 0.} } )}, 1., identityView(), kOnePixel);
-    check(isHit(hitPoint(close, {4., 0.}, kOnePixel, kTolerance), 0, 1, -1), "the nearest of two points");
+    check(isHit(hitPoint(close, {{false, false}}, {4., 0.}, kOnePixel, kTolerance), 0, 1, -1), "the nearest of two points");
+
+    // a line that starts on the end of another one
+    const Lines joined = { lineAt( 1., { {0., 0.}, {100., 0.} } ), lineAt( 1., { {100., 0.}, {100., 80.} } ) };
+    const std::vector<ShownLine> both = showLines(joined, 1., identityView(), kOnePixel);
+    const auto hitWith = [&](const Selection& selection) { return hitPoint(both, selection, {103., 1.}, kOnePixel, kTolerance); };
+    check(isHit(hitWith({ {false, false}, {false, false} }), 0, 1, -1), "of two points at the same place, that of the first line");
+    check(isHit(hitWith({ {false, false}, {false, true} }), 1, 0, -1), "or of the line with a selected point");
+    check(isHit(hitWith({ {true, false}, {true, false} }), 1, 0, -1), "or the selected one");
+    check(isHit(hitWith({ {false, true}, {true, true} }), 0, 1, -1), "or the first one if both are");
+    Lines three = joined;
+    three.push_back( lineAt( 1., { {100., 0.} } ) );
+    const std::vector<ShownLine> alone = showLines(three, 1., identityView(), kOnePixel);
+    check(isHit(hitPoint(alone, { {false, true}, {true, true}, {false} }, {103., 1.}, kOnePixel, kTolerance), 2, 0, -1), "or before all, the one that is alone in its line");
+    check(isHit(hitPoint(both, { {true, true}, {false, false} }, {100., 77.}, kOnePixel, kTolerance), 1, 1, -1), "a nearer point goes before a selected one");
 }
 
 // The text form of the lines rounds their times to 3 decimals
@@ -137,7 +152,7 @@ testSelection()
     Selection selection = emptySelection(lines);
 
     check(fits(selection, lines) && isEmpty(selection), "no selection");
-    const Hit point = hitPoint(shown, {200., 100.}, kOnePixel, kTolerance);
+    const Hit point = hitPoint(shown, selection, {200., 100.}, kOnePixel, kTolerance);
     const Hit segment = hitSegment(shown, {250., 100.}, kOnePixel, kTolerance);
     select(&selection, point, true);
     check(isSelected(selection, point) && !isSelected(selection, segment), "a point is selected, not its line");
@@ -175,8 +190,7 @@ testEdits()
     segment.segment = 1;
     check(insertPoint(segment, view, {250., 102.}, &lines) && lines[0].points.size() == 4 && isNear(lines[0].points[2], 250., 102.),
           "a point inserted between the two ends of its segment");
-    check(addPoint(0, /*atStart=*/ true, view, {50., 100.}, &lines) && isNear(lines[0].points.front(), 50., 100.), "a point before the first one");
-    check(addPoint(0, /*atStart=*/ false, view, {350., 100.}, &lines) && isNear(lines[0].points.back(), 350., 100.), "a point after the last one");
+    check(addPoint(0, view, {350., 100.}, &lines) && isNear(lines[0].points.back(), 350., 100.), "a point after the last one");
 
     // the neighbours of a deleted point are joined, and a line left with one point goes away
     lines = someLines();
@@ -224,7 +238,7 @@ testCorrectedImage()
     OfxPointD after;
     view.toScreen(moved[0].points[0], &after);
     check(isNear(after, end.x + 30., end.y + 40., 1e-3), "follows the pen on the corrected image");
-    check(addPoint(0, false, view, {600., 650.}, &moved), "a new point");
+    check(addPoint(0, view, {600., 650.}, &moved), "a new point");
     view.toScreen(moved[0].points.back(), &after);
     check(isNear(after, 600., 650., 1e-3) && !isNear(moved[0].points.back(), 600., 650., 1.), "is under the pen, and stored on the original image");
 }
@@ -240,11 +254,11 @@ testUnmapped()
     const std::vector<ShownLine> shown = showLines(lines, 1., view, kOnePixel);
 
     check(std::isnan(shown[0].points[2].x) && shown[0].segments[1].empty() && !shown[0].segments[0].empty(), "a point without a position and its segment aren't drawn");
-    check(!hitPoint(shown, {300., 100.}, kOnePixel, kTolerance).valid() && !hitSegment(shown, {270., 100.}, kOnePixel, kTolerance).valid(), "nor hit");
+    check(!hitPoint(shown, emptySelection(lines), {300., 100.}, kOnePixel, kTolerance).valid() && !hitSegment(shown, {270., 100.}, kOnePixel, kTolerance).valid(), "nor hit");
     Selection selection = emptySelection(lines);
     selection[0][0] = selection[0][1] = true;
     check(!movePoints(selection, view, {100., 0.}, &lines) && isNear(lines[0].points[0], 100., 100.), "a move that a point can't follow moves none");
-    check(!addPoint(0, false, view, {400., 100.}, &lines) && lines[0].points.size() == 3, "no point is added there");
+    check(!addPoint(0, view, {400., 100.}, &lines) && lines[0].points.size() == 3, "no point is added there");
 }
 } // namespace
 

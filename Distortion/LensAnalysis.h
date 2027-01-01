@@ -19,8 +19,8 @@
 
 /*
  * LensDistortion's analysis: its parameters, its buttons and its viewer overlay. The user draws lines over things that
- * are straight in the scene, and Solve finds the coefficients that straighten them (Distortion.md, "Analysis"). The
- * renders don't use it: they read the coefficients.
+ * are straight in the scene, or Detect and Find Lines find them in the image, and Solve finds the coefficients that
+ * straighten them (Distortion.md, "Analysis"). The renders don't use it: they read the coefficients.
  */
 
 #ifndef openfx_misc_Distortion_LensAnalysis_h
@@ -59,6 +59,9 @@ public:
 
     // Whether the output is the corrected image
     virtual bool isLensUndistorted(double time) const = 0;
+
+    // The clip that Detect and Find Lines read: null if it isn't connected
+    virtual OFX::Clip* getLensSource() const = 0;
 };
 
 class LensAnalysis
@@ -70,13 +73,6 @@ public:
         eToolAddLine,
         eToolAddPoint,
         eToolRemovePoint,
-    };
-
-    // The line that Add Line goes on with
-    struct Drawing
-    {
-        int line = -1; // -1: none
-        bool atStart = false; // its next point goes before the first one, else after the last one
     };
 
     // Describes the Analysis page and the overlay's parameters
@@ -99,7 +95,7 @@ public:
     double getThreshold() const { return _threshold->getValue(); }
 
     // Whether Solve has run since Reset, even if it found no valid correction: the lines are shown with their errors
-    bool isSolved() const { return !_result->getValue().empty(); }
+    bool isSolved() const;
 
     // The lines of all the frames. None if their text is damaged or comes from a later version
     const LensLines::Lines& getLines();
@@ -118,9 +114,9 @@ public:
     LensLinesOverlay::Selection& selection(double time);
     void clearSelection();
 
-    // The line being drawn at time, if its tool is still chosen
-    Drawing getDrawing(double time);
-    void setDrawing(const Drawing& drawing) { _drawing = drawing; }
+    // The index of the line being drawn at time, if its tool is still chosen, else -1. Its next point goes at its end
+    int getDrawing(double time);
+    void setDrawing(int line) { _drawing = line; }
 
     bool hostDrawsSelectionRectangle() const { return _selectionRectangleState != nullptr; }
 
@@ -132,7 +128,26 @@ private:
     void selectionRectangleChanged(double time);
     std::vector<LensSolve::Polyline> toPixels(const LensLines::Lines& lines, double par) const;
     std::string getProblemWithText();
+    std::string getProblemWithSource() const;
+    // What Solve needs besides the lines, and what it found
+    struct Solving
+    {
+        LensModels::Model model;
+        std::vector<std::size_t> indices; // of the parameters that are solved
+        LensSolve::Problem problem; // from the current values
+        double par;
+        std::vector<LensSolve::Polyline> polylines;
+        LensSolve::Solution solution;
+    };
+
+    Solving newSolving(double time) const;
+    void applySolution(const LensLines::Lines& lines, const Solving& solving, std::vector<std::string> sentences);
     void solve(double time);
+    std::vector<double> framesToRead(OFX::Clip& source, double time);
+    LensLines::Lines linesBesides(const std::vector<double>& frames);
+    void linesReplaced();
+    void detect(double time, const OfxPointD& renderScale);
+    void findLines(double time, const OfxPointD& renderScale);
     void reject(double time);
     void reset();
 
@@ -142,6 +157,13 @@ private:
     OFX::BooleanParam* _show;
     OFX::PushButtonParam* _clearFrame;
     OFX::PushButtonParam* _clearAll;
+    OFX::ChoiceParam* _chart;
+    OFX::DoubleParam* _spacing;
+    OFX::DoubleParam* _sensitivity;
+    OFX::ChoiceParam* _frames;
+    OFX::IntParam* _frameStep;
+    OFX::PushButtonParam* _detect;
+    OFX::PushButtonParam* _findLines;
     OFX::BooleanParam* _solveCenter;
     OFX::PushButtonParam* _solve;
     OFX::PushButtonParam* _reject;
@@ -159,7 +181,7 @@ private:
     LensLines::ParseStatus _status = LensLines::ParseStatus::eOk;
     LensLines::Lines _lines;
     LensLinesOverlay::Selection _selection;
-    Drawing _drawing;
+    int _drawing = -1; // see getDrawing()
 };
 
 #endif // openfx_misc_Distortion_LensAnalysis_h
