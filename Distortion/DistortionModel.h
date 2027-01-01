@@ -245,6 +245,7 @@ private:
     double _yp;
     double _squeeze;
     double _normx;
+    double _x1, _y1; // the bottom left corner of the format
     double _fw, _fh;
 };
 
@@ -353,11 +354,12 @@ private:
     }
 #endif
 
+    // The unit interval [0,1]^2 is the image area, wherever its corner is
     void
     map_pix_to_unit(const OfxPointD& p_pix, OfxPointD* p_unit) const
     {
-        double x_s = p_pix.x / _w;
-        double y_s = p_pix.y / _h;
+        double x_s = (p_pix.x - _format.x1) / _w;
+        double y_s = (p_pix.y - _format.y1) / _h;
         p_unit->x = map_in_fov_x(x_s);
         p_unit->y = map_in_fov_y(y_s);
     }
@@ -366,8 +368,8 @@ private:
     map_unit_to_pix(const OfxPointD& p_unit, OfxPointD* p_pix) const
     {
         // The result already contains the (half,half) shift. Reformulate in Nuke's coordinates. Weave "out" 3DE4's field of view.
-        p_pix->x = map_out_fov_x(p_unit.x) * _w;
-        p_pix->y = map_out_fov_y(p_unit.y) * _h;
+        p_pix->x = map_out_fov_x(p_unit.x) * _w + _format.x1;
+        p_pix->y = map_out_fov_y(p_unit.y) * _h + _format.y1;
     }
 
     // Map x-coordinate from unit cordinates to fov coordinates.

@@ -368,6 +368,34 @@ testPanoTools()
     }
 }
 
+// The format is an area of the image, and its corner may be anywhere: the distortion moves with it
+void
+testOrigin()
+{
+    constexpr double ox = 200.;
+    constexpr double oy = -100.;
+    const OfxRectD moved = {kHD.x1 + ox, kHD.y1 + oy, kHD.x2 + ox, kHD.y2 + oy};
+
+    for (const Lens& lens : kLenses) {
+        const Values values = valuesOf(lens, false);
+        const auto at0 = newModel(lens.model, kHD, lens.par, values);
+        const auto atO = newModel(lens.model, moved, lens.par, values);
+        double shift = 0.;
+        double error = 0.;
+        for (const OfxPointD& p : { OfxPointD{0., 0.}, OfxPointD{1920., 0.}, OfxPointD{300., 900.}, OfxPointD{960., 540.} }) {
+            OfxPointD u, v, d, e;
+            check(at0->undistortConverged(p.x, p.y, &u.x, &u.y) && atO->undistortConverged(p.x + ox, p.y + oy, &v.x, &v.y) &&
+                  at0->distortConverged(p.x, p.y, &d.x, &d.y) && atO->distortConverged(p.x + ox, p.y + oy, &e.x, &e.y), lens.name + ": the map has a value");
+            shift = (std::max)( shift, std::fabs(u.x - p.x) );
+            for (const double difference : {v.x - ox - u.x, v.y - oy - u.y, e.x - ox - d.x, e.y - oy - d.y}) {
+                error = (std::max)( error, std::fabs(difference) );
+            }
+        }
+        check(shift > 5., lens.name + ": distorts");
+        check(error < 0.001, lens.name + ": the same distortion with another corner of the format: " + std::to_string(error));
+    }
+}
+
 // The number of coefficients of each model, on which the number of lines that it needs depends
 void
 testCounts()
@@ -399,6 +427,7 @@ main(int argc,
 {
     gPrint = (argc > 1) && (std::strcmp(argv[1], "--print") == 0);
     testCounts();
+    testOrigin();
     testSpherical();
     testAnamorphic();
     testPFBarrel();

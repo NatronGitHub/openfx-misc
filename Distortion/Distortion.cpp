@@ -315,6 +315,11 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 //              (#881, version 5.1, not released yet) an Analysis page: the user draws lines in the viewer over things that are
 //              straight in the scene, and Solve finds the coefficients of the chosen model from them (LensAnalysis.h). The
 //              renders are unchanged: they read the coefficients
+// versions 5.1, 4.1, 3.1 and 2.1 (not released yet, so this is fixed in place; 4.0 and before had the bug): PFBarrel and
+//              the 3DE models place their center relative to the bottom left corner of Format, as the other models
+//              and as their definitions. They took (0, 0) for that corner, so a format that starts elsewhere (e.g.
+//              the area of the plate in a render with overscan, given with Size) got another distortion. A format that
+//              starts at (0, 0) renders as before.
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4

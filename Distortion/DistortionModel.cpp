@@ -554,6 +554,8 @@ DistortionModelPFBarrel::DistortionModelPFBarrel(const OfxRectD& format,
      _xSrcCenter = (format.x1 + format.x2) / 2.;
      _ySrcCenter = (format.y1 + format.y2) / 2.;
      */
+    _x1 = format.x1;
+    _y1 = format.y1;
     _fw = format.x2 - format.x1;
     _fh = format.y2 - format.y1;
     _normx = std::sqrt( 2.0 / nonZero(_fw * _fw + _fh * _fh) ); // the format may be empty
@@ -566,8 +568,9 @@ DistortionModelPFBarrel::undistort(double xd, double yd, double* xu, double *yu)
 {
     // PFBarrel model seems to apply to the corner of the corresponding full-res pixel
     // at least that's what the official PFBarrel Nuke plugin does
-    xd -= 0.5 * _rs.x;
-    yd -= 0.5 * _rs.y;
+    // The center is relative to the format, from its bottom left corner
+    xd -= _x1 + 0.5 * _rs.x;
+    yd -= _y1 + 0.5 * _rs.y;
 
     double centx = _xp * _fw * _normx;
     double x = xd * _normx;
@@ -595,8 +598,8 @@ DistortionModelPFBarrel::undistort(double xd, double yd, double* xu, double *yu)
     y += py * dr_r;
     y *= _squeeze / _normx;
 
-    x += 0.5 * _rs.x;
-    y += 0.5 * _rs.y;
+    x += _x1 + 0.5 * _rs.x;
+    y += _y1 + 0.5 * _rs.y;
 
     *xu = x;
     *yu = y;
