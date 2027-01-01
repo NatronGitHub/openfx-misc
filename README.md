@@ -97,8 +97,11 @@ in Misc; CImg, with the CeCILL-C text, and pocketfft; and Mesa and LLVM in the O
 also carries them in `Shadertoy.ofx.bundle/Contents/Resources/licenses`). Misc also contains
 `Misc/randomGenerator.cpp` (MT19937, GNU Library GPL v2 or later) and the Yadif code of
 `Deinterlace/Deinterlace.cpp` (from FFmpeg, LGPL 2.1 or later), distributed under the GPL as part of Misc.
-Distortion's PFBarrel (`.pfb`) file
-reader contains code "Copyright (C) 2011 The Pixel Farm Ltd", distributed under the GPL as part
+The CUDA kernels in Misc and CImg contain compiled math functions of LLVM libc (Apache License 2.0
+with LLVM Exceptions, `SupportExt/third_party/llvm-libc`), which these exceptions let a binary carry
+without the license text. The GPU kernels are decompressed by puff, from zlib (Copyright (C)
+2002-2013 Mark Adler, zlib license, `SupportExt/third_party/puff`). Distortion's PFBarrel (`.pfb`)
+file reader contains code "Copyright (C) 2011 The Pixel Farm Ltd", distributed under the GPL as part
 of Misc.
 Each archive also has a `SOURCES.txt` (attached next to it as `<archive>.SOURCES.txt`), which says
 where the complete corresponding source code of its bundles is, and `sources/`, the list of every
@@ -465,6 +468,26 @@ Notes & Caveats
 
 If you use the Roto plugin in any other host than [Natron](http://natron.inria.fr), you will notice that it doesn't do much. Its role is just to provide an entry point for a host-based rotoscoping tool, which provides a roto mask to this plugin.
 
+### GPU renders
+
+The latest versions of these plugins also render on the GPU, in hosts that support the GPU renders
+of OFX 1.5: BlurCImg, LaplacianCImg, SharpenCImg, SoftenCImg, ErodeBlurCImg, ErodeCImg, DilateCImg,
+Transform, TransformMasked, CornerPin, CornerPinMasked, Card3D, Reformat and GodRays. They use Metal
+on macOS, and OpenCL or CUDA on Linux and Windows; the host chooses. CUDA is a build option
+(`OFXMISC_GPU_CUDA`, see [Using CMake](#using-cmake)) that the binary downloads don't have. It needs
+an NVIDIA driver of branch 525 or later (CUDA 12.0), with a GPU of the Maxwell generation or later.
+Where the parameters need the CPU, the plugin tells the host to render on the CPU; if a GPU render
+fails, the host can render again on the CPU. The result is the same within rounding, except in a few
+pixels of a motion blur, which may differ a little more (by up to about 0.001).
+
+The first render of each kind (a filter, motion blur...) waits for the driver to compile its
+kernels: about a second for a blur, 2 to 12 seconds for GodRays or a transform, and up to about half
+a minute with the Feline downscale filter (measured on a Tesla T4). The driver keeps the result on
+disk, so later sessions start at once, until the driver or the plugin is updated.
+
+The environment variable `OFXS_GPU_DISABLE`, read when the host starts, turns GPU renders off: `1`
+or `all` for every API, or a list such as `cuda` or `cuda,opencl`.
+
 ### The default parameters are too small on DaVinci Resolve
 
 This is because Resolve does not support the `kOfxParamPropDefaultCoordinateSystem` property, and gives the plugin the normalised default as is (e.g. a size of 1x1 pixels instead of the project size). Two workarounds exist:
@@ -580,6 +603,14 @@ to the prefix (or absolute). The main options are:
   `COMMERCIAL` (Natron's `NATRON_LICENSE`, as openfx-gmic's option), which refuses `fftw3`.
   With MSVC, the CImg.h patches need a POSIX `sh` in the `PATH` (e.g. Git for
   Windows'), or `-DCIMG_PATCH_SH=<path>`.
+- `-DOFXMISC_GPU_CUDA=ON` (default OFF; Linux and Windows): the plugins that render on the GPU
+  (see [GPU renders](#gpu-renders)) also render with CUDA. It needs a
+  clang 18 or later with the NVPTX target, which only compiles the kernels of these plugins, into
+  PTX; any compiler can build the rest. CMake takes the C++ compiler if it is such a clang, else the
+  newest `clang++` on the `PATH`, or `-DSUPPORTEXT_CUDA_CLANG=<path of clang++>`, and stops if it
+  finds none. The `clang` packages of Ubuntu 24.04, Rocky Linux 9 and MSYS2 have the target, as does
+  LLVM's Windows installer, except version 19's. NVIDIA's CUDA Toolkit is not used. The kernels add
+  about 2 MB to the bundles, and a few minutes of processor time to the build.
 - `-DBUILD_TESTING=ON` and `-DBUILD_DEBUGPROXY=ON`: the Test and
   DebugProxy bundles. Their default is ON in Debug builds, at the first configure of a
   build directory: set them explicitly when changing `CMAKE_BUILD_TYPE` there.
