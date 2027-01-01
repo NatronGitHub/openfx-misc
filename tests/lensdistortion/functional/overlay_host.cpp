@@ -180,10 +180,109 @@ testAddLine(Plugin* plugin)
     s.step("a click on another frame", [&] { o.click(100., 100.); });
     check(s.lines().size() == 2 && s.lines()[1].time == 3., "starts a line there");
     o.time = 1.;
-    s.noStep("a click on the first point of a line", [&] { o.click(100., 100.); });
-    s.step("the next one", [&] { o.click(50., 90.); });
-    check(hasPoints(s.lines()[0], { {50., 90.}, {100., 100.}, {200., 110.} }), "goes on with that line, from its start");
+    s.tool(eToolAddLine); // ends the line
+    s.step("a click elsewhere", [&] { o.click(400., 400.); });
+    check(s.lines().size() == 3, "starts a line");
+    s.step("Backspace on its only point", [&] { o.key(kOfxKey_BackSpace); });
+    check(s.lines().size() == 2, "deletes it");
+}
+
+// Add Line on an end of a line starts another line there, with a point of its own: an edit of one line leaves the other
+void
+testSharedPoint(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const std::vector<OfxPointD> first = someLines()[0].points;
+    const auto isFirstKept = [&] { return hasPoints(s.lines()[0], first); };
+
+    s.setLines( Lines( 1, someLines()[0]) );
+    s.tool(eToolAddLine);
+    s.step("a click near the last point of a line", [&] { o.click(303., 98.); });
+    check(s.lines().size() == 2 && hasPoints(s.lines()[1], { {300., 100.} }) && isFirstKept(), "starts a line, exactly there");
+    s.noStep("the second click of a double click", [&] { o.click(303., 98.); });
+    s.step("the next click", [&] { o.click(310., 200.); });
+    const std::string two = s.text("analysisLines");
+    s.step("and the next one", [&] { o.click(320., 300.); });
+    s.setLines(two); // the host's undo
+    s.step("a click after an undo", [&] { o.click(330., 300.); });
+    check(hasPoints(s.lines()[1], { {300., 100.}, {310., 200.}, {330., 300.} }) && isFirstKept(), "goes on with the new line");
     s.noStep("Escape", [&] { check(o.escape(), "is caught"); });
+    s.step("a drag from the first point of a line", [&] { o.drag(100., 100., 2., 30.); });
+    check(s.lines().size() == 3 && hasPoints(s.lines()[2], { {100., 100.} }) && isFirstKept(), "starts a line there too, and its point doesn't follow the pen");
+    s.step("Backspace", [&] { o.key(kOfxKey_BackSpace); });
+    check(s.lines().size() == 2 && isFirstKept(), "removes that point alone");
+    s.step("a click in the middle of a line", [&] { o.click(202., 101.); });
+    check(s.lines().size() == 3 && hasPoints(s.lines()[2], { {202., 101.} }), "starts a line under the pen");
+    o.key(kOfxKey_BackSpace);
+
+    // a line left with one point on the end of the other, which hides it: by Enter after the first click, and by an undo
+    // after Enter. No second one is added there, and the other line is never the one that goes on or that is deleted
+    const std::string drawn = s.text("analysisLines");
+    for (const bool byUndo : {false, true}) {
+        const std::string id = byUndo ? "a line left with one point by an undo: " : "a line ended after one point: ";
+        const auto leaveOnePoint = [&] {
+            s.setLines( Lines( 1, someLines()[0]) );
+            s.tool(eToolAddLine);
+            o.click(300., 100.);
+            const std::string one = s.text("analysisLines");
+            if (byUndo) {
+                o.click(310., 200.);
+            }
+            o.key(kOfxKey_Return);
+            if (byUndo) {
+                s.setLines(one);
+            }
+        };
+        leaveOnePoint();
+        s.noStep(id + "a click there", [&] { o.click(301., 99.); });
+        s.noStep(id + "a second click there", [&] { o.click(301., 99.); });
+        s.step(id + "the next click", [&] { o.click(320., 200.); });
+        check(s.lines().size() == 2 && hasPoints(s.lines()[1], { {300., 100.}, {320., 200.} }) && isFirstKept(), id + "goes on with it: " + s.text("analysisLines"));
+        leaveOnePoint();
+        s.tool(eToolRemovePoint);
+        s.step(id + "Remove Point", [&] { o.click(300., 100.); });
+        check(s.lines().size() == 1 && isFirstKept(), id + "deletes it alone");
+        leaveOnePoint();
+        s.tool(eToolSelect);
+        o.click(300., 100.);
+        s.step(id + "Select and Delete", [&] { o.key(kOfxKey_Delete); });
+        check(s.lines().size() == 1 && isFirstKept(), id + "deletes it alone");
+    }
+    // the end of a line that is drawn up to such a point
+    s.setLines("1 F 1 H 1 300 100");
+    s.tool(eToolAddLine);
+    o.click(100., 300.);
+    o.click(300., 100.);
+    s.noStep("the second click of a double click on a point of a line of one", [&] { o.click(300., 100.); });
+    s.setLines(drawn);
+
+    // the pen takes the point of the line that is selected
+    s.tool(eToolSelect);
+    const Lines lines = s.lines();
+    o.click(320., 250.); // the second line
+    s.noStep("a click on the shared point", [&] { o.click(300., 100.); });
+    o.draw();
+    check(selectedPoints(o) == 1, "selects one point");
+    s.step("a drag of it", [&] { o.drag(300., 100., 0., -20.); });
+    check(hasPoints(s.lines()[1], { {300., 80.}, {310., 200.}, {330., 300.} }) && isFirstKept(), "moves that of the selected line, alone");
+    s.setLines(lines);
+    o.click(150., 100.); // the first line
+    o.click(300., 100.);
+    o.motion(600., 600.); // the point under the pen is larger
+    o.draw();
+    const auto lastPoint = std::find_if(o.primitives.rbegin(), o.primitives.rend(), [](const Overlay::Primitive& p) { return p.type == kOfxDrawPrimitiveRectangle; });
+    check(selectedPoints(o) == 1 && lastPoint != o.primitives.rend() && lastPoint->colour.g == 1.f && lastPoint->colour.b == 0.f, "the selected point is drawn over the other one");
+    s.step("Delete", [&] { o.key(kOfxKey_Delete); });
+    check(hasPoints(s.lines()[0], { {100., 100.}, {200., 100.} }) && hasPoints(s.lines()[1], lines[1].points), "deletes that of the selected line, alone");
+
+    // to make a line longer: a point near its end, then a drag of the end
+    s.setLines( Lines( 1, someLines()[0]) );
+    s.tool(eToolAddPoint);
+    s.step("Add Point", [&] { o.click(285., 100.); });
+    s.tool(eToolSelect);
+    s.step("a drag of the end", [&] { o.drag(300., 100., 100., 5.); });
+    check(hasPoints(s.lines()[0], { {100., 100.}, {200., 100.}, {285., 100.}, {400., 105.} }), "makes the line longer, with one more point");
 }
 
 // Select: points, whole lines, the marquee, the drags and the keys
@@ -773,10 +872,12 @@ runTests(Plugin* plugin,
         testWarnings(plugin, "<br>");
         testDetect(plugin, "<br>");
         testAddLine(plugin);
+        testSharedPoint(plugin);
     } else if (mode == "opengl") {
         testOpenGL(plugin);
     } else {
         testAddLine(plugin);
+        testSharedPoint(plugin);
         testSelect(plugin);
         testPointTools(plugin);
         testEvaluate(plugin);

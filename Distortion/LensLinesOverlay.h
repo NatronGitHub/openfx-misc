@@ -83,8 +83,10 @@ bool isOnFrame(double lineTime, double time);
 // The lines of the frame, with their segments cut every 20 screen pixels, so that each shows its real bend
 std::vector<ShownLine> showLines(const Lines& lines, double time, const View& view, const OfxPointD& pixelScale);
 
-// The nearest point within tolerance screen pixels along x and y, or the nearest segment within tolerance
-Hit hitPoint(const std::vector<ShownLine>& shown, const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
+// The nearest point within tolerance screen pixels along x and y, or the nearest segment within tolerance. Of the points
+// at the same place, one that is alone in its line goes first, since it can't be taken by a segment, then a selected one,
+// then one of a line with a selected point, then that of the first line
+Hit hitPoint(const std::vector<ShownLine>& shown, const Selection& selection, const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
 Hit hitSegment(const std::vector<ShownLine>& shown, const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
 
 // A selection of nothing, with the shape of lines
@@ -108,8 +110,8 @@ bool movePoints(const Selection& selection, const View& view, const OfxPointD& d
 // Inserts a point in the segment hit
 bool insertPoint(const Hit& hit, const View& view, const OfxPointD& pen, Lines* lines);
 
-// Adds a point at the start or the end of a line
-bool addPoint(int line, bool atStart, const View& view, const OfxPointD& pen, Lines* lines);
+// Adds a point at the end of a line
+bool addPoint(int line, const View& view, const OfxPointD& pen, Lines* lines);
 
 // Deletes the selected points, which joins their neighbours, and the lines left with fewer than two points
 void removePoints(const Selection& selection, Lines* lines);

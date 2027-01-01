@@ -75,13 +75,6 @@ public:
         eToolRemovePoint,
     };
 
-    // The line that Add Line goes on with
-    struct Drawing
-    {
-        int line = -1; // -1: none
-        bool atStart = false; // its next point goes before the first one, else after the last one
-    };
-
     // Describes the Analysis page and the overlay's parameters
     static void describeInContext(OFX::ImageEffectDescriptor &desc);
     static void describeOverlay(OFX::ImageEffectDescriptor &desc);
@@ -121,9 +114,9 @@ public:
     LensLinesOverlay::Selection& selection(double time);
     void clearSelection();
 
-    // The line being drawn at time, if its tool is still chosen
-    Drawing getDrawing(double time);
-    void setDrawing(const Drawing& drawing) { _drawing = drawing; }
+    // The index of the line being drawn at time, if its tool is still chosen, else -1. Its next point goes at its end
+    int getDrawing(double time);
+    void setDrawing(int line) { _drawing = line; }
 
     bool hostDrawsSelectionRectangle() const { return _selectionRectangleState != nullptr; }
 
@@ -188,7 +181,7 @@ private:
     LensLines::ParseStatus _status = LensLines::ParseStatus::eOk;
     LensLines::Lines _lines;
     LensLinesOverlay::Selection _selection;
-    Drawing _drawing;
+    int _drawing = -1; // see getDrawing()
 };
 
 #endif // openfx_misc_Distortion_LensAnalysis_h

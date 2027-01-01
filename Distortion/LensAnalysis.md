@@ -228,13 +228,18 @@ the black area around an image that a strong distortion folds, where the inverse
 one of the points of a move has none, no point moves.
 
 **The pen.** A point is under the pen when it is within 6 screen pixels along both axes, and a segment when it is within
-6 screen pixels. A point wins over a segment, and the nearest one wins.
+6 screen pixels. A point wins over a segment, and the nearest one wins. Two lines may have a point at the same place, for
+two sides of a window for instance. The pen then takes the point that is selected, or else that of a line with a selected
+point, or else that of the line that was drawn first: to move or delete the point of the other line, click one of its
+segments first. A line of one point has no segment, so its point goes before all these: a click of Add Line goes on with
+it, and Remove Point deletes it. An edit of one line doesn't change the other.
 
 | Tool | Action | Effect |
 |---|---|---|
 | Add Line | click | Starts a line on this frame, or adds a point at the end of the line being drawn |
 | | press, drag, release | The point goes where the button is released |
-| | click on the first or last point of a line, when none is being drawn | Goes on with that line, from that end |
+| | click on the first or last point of a line, when none is being drawn | Starts a line exactly there, with a point of its own, which doesn't follow a drag |
+| | click on the only point of a line that was ended there | Goes on with that line |
 | | second click of a double click | Nothing |
 | Select | click on a point, or on a segment | Selects the point, or the whole line, alone |
 | | Shift + click | Adds it to the selection, or takes it out |
@@ -243,6 +248,8 @@ one of the points of a move has none, no point moves.
 | | click on an empty place | Selects nothing |
 | Add Point | click on a segment | Inserts a point there; a drag moves it |
 | Remove Point | click on a point | Deletes it and joins its neighbours. A line left with one point is deleted |
+
+To make a line longer, insert a point near its end with Add Point, then drag the end with Select.
 
 On a host with a selection rectangle of its own (Natron), a press on an empty place is left to the host, which then
 gives its rectangle to the plug-in. On a frame without lines, that press is left to every host.

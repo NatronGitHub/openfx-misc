@@ -73,7 +73,7 @@ using LensLinesOverlay::View;
 #define kParamAnalysisTool "analysisTool"
 #define kParamAnalysisToolLabel "Tool", "What a click in the viewer does to the lines of the analysis. Draw lines over things that are straight in the scene, then press Solve."
 #define kParamAnalysisToolOptionSelect "Select", "Click a point, or a line between its points, to select it, with Shift to add it to the selection or take it out. Drag to move the selection, or drag a rectangle to select the points inside it. Delete or Backspace deletes the selected points.", "select"
-#define kParamAnalysisToolOptionAddLine "Add Line", "Click points along something straight, three or more from one end to the other. Enter or Escape ends the line, Backspace removes its last point. A click on the end of another line goes on with that line.", "addLine"
+#define kParamAnalysisToolOptionAddLine "Add Line", "Click points along something straight, three or more from one end to the other. Enter or Escape ends the line, Backspace removes its last point. A click on the end of another line starts the new line at that same place.", "addLine"
 #define kParamAnalysisToolOptionAddPoint "Add Point", "Click a line between two points to insert a point there, and drag to move it.", "addPoint"
 #define kParamAnalysisToolOptionRemovePoint "Remove Point", "Click a point to delete it. A line left with one point is deleted.", "removePoint"
 
@@ -258,7 +258,7 @@ LensAnalysis::readLines()
         clearSelection();
     }
     if (_lines.size() != count) {
-        _drawing = Drawing();
+        _drawing = -1;
     }
 }
 
@@ -297,14 +297,14 @@ LensAnalysis::clearSelection()
     _selection = LensLinesOverlay::emptySelection(_lines);
 }
 
-LensAnalysis::Drawing
+int
 LensAnalysis::getDrawing(double time)
 {
     readLines();
     // the host may have refused or changed the line
-    const bool exists = (_drawing.line >= 0) && ( _drawing.line < static_cast<int>( _lines.size() ) ) && !_lines[_drawing.line].points.empty();
-    if ( !exists || (getTool() != eToolAddLine) || !LensLinesOverlay::isOnFrame(_lines[_drawing.line].time, time) ) {
-        _drawing = Drawing();
+    const bool exists = (_drawing >= 0) && ( _drawing < static_cast<int>( _lines.size() ) ) && !_lines[_drawing].points.empty();
+    if ( !exists || (getTool() != eToolAddLine) || !LensLinesOverlay::isOnFrame(_lines[_drawing].time, time) ) {
+        _drawing = -1;
     }
 
     return _drawing;
@@ -799,7 +799,7 @@ LensAnalysis::linesReplaced()
 {
     readLines();
     clearSelection();
-    _drawing = Drawing();
+    _drawing = -1;
 }
 
 // "1 frame", or "2 of 3 frames" if some gave nothing
@@ -1116,7 +1116,7 @@ LensAnalysis::changedParam(const InstanceChangedArgs &args,
             setLines("Clear the lines of the frame", kept);
         }
     } else if ( (paramName == kParamAnalysisTool) || (paramName == kParamAnalysisShow) ) {
-        _drawing = Drawing();
+        _drawing = -1;
     }
     updateEnabled();
     _effect.redrawOverlays();
@@ -1181,7 +1181,7 @@ private:
         View view;
         bool changed = false; // there is something to set
         Hit click; // the selected point or line that a click, without a move, selects alone
-        LensAnalysis::Drawing drawing; // after the edit
+        int drawing = -1; // the line being drawn after the edit, or -1
     };
 
     bool penDownAddLine(const PenArgs &args, const std::vector<ShownLine>& shown);
@@ -1191,7 +1191,7 @@ private:
     void commit(double time);
     void cancel(double time);
     bool deletePoints(double time);
-    Hit hit(const std::vector<ShownLine>& shown, const OfxPointD& pixelScale) const;
+    Hit hit(const std::vector<ShownLine>& shown, const PenArgs &args) const;
     void drawLines(OverlayDraw& d, const std::vector<ShownLine>& shown, const Selection& selection, const std::vector<double>& errors, double l,
                    double screenPixelRatio) const;
     void drawPoints(OverlayDraw& d, const std::vector<ShownLine>& shown, const Selection& selection, const std::vector<double>& errors, double l,
@@ -1222,19 +1222,26 @@ LensAnalysisInteract::lineColour(double error) const
     return (error < 0.) ? kColourUnsolved : (error > _analysis->getThreshold()) ? kColourBad : kColourGood;
 }
 
-// What the pen can take with the current tool
+// What the pen can take with the current tool. Of the points at the same place, as where a line starts on the end of
+// another one, it is one that is alone in its line, or that of the line being drawn, or the one that is selected, or else
+// that of the selected line
 Hit
 LensAnalysisInteract::hit(const std::vector<ShownLine>& shown,
-                          const OfxPointD& pixelScale) const
+                          const PenArgs &args) const
 {
     const LensAnalysis::ToolEnum tool = _analysis->getTool();
-    const Hit point = LensLinesOverlay::hitPoint(shown, _pen, pixelScale, kOverlayTolerance);
+    const int drawing = _analysis->getDrawing(args.time);
+    Selection preferred = _analysis->selection(args.time);
+    if (drawing >= 0) {
+        preferred[drawing].assign(preferred[drawing].size(), true);
+    }
+    const Hit point = LensLinesOverlay::hitPoint(shown, preferred, _pen, args.pixelScale, kOverlayTolerance);
 
     if ( point.valid() || (tool == LensAnalysis::eToolAddLine) || (tool == LensAnalysis::eToolRemovePoint) ) {
         return point;
     }
 
-    return LensLinesOverlay::hitSegment(shown, _pen, pixelScale, kOverlayTolerance);
+    return LensLinesOverlay::hitSegment(shown, _pen, args.pixelScale, kOverlayTolerance);
 }
 
 static void
@@ -1279,7 +1286,9 @@ LensAnalysisInteract::drawPoints(OverlayDraw& d,
                                  double l,
                                  double screenPixelRatio) const
 {
-    for (const bool hovered : {false, true}) {
+    // the one under the pen goes over the others, and the selected ones over those at the same place
+    for (const auto& pass : { std::make_pair(false, false), std::make_pair(false, true), std::make_pair(true, false), std::make_pair(true, true) }) {
+        const bool hovered = pass.first;
         d.glPointSize( static_cast<float>( (hovered ? kOverlayHoverPointSize : kOverlayPointSize) * screenPixelRatio ) );
         d.glBegin(GL_POINTS);
         for (std::size_t s = 0; s < shown.size(); ++s) {
@@ -1287,10 +1296,10 @@ LensAnalysisInteract::drawPoints(OverlayDraw& d,
             for (std::size_t i = 0; i < shown[s].points.size(); ++i) {
                 const OfxPointD& p = shown[s].points[i];
                 const bool isHovered = (_hover.line == shown[s].line) && ( _hover.point == static_cast<int>(i) );
-                if ( std::isnan(p.x) || (isHovered != hovered) ) {
+                const bool selected = (line < selection.size()) && (i < selection[line].size()) && selection[line][i];
+                if ( std::isnan(p.x) || (isHovered != hovered) || (selected != pass.second) ) {
                     continue;
                 }
-                const bool selected = (line < selection.size()) && (i < selection[line].size()) && selection[line][i];
                 setColour(d, selected ? kColourSelected : lineColour(errors[s]), l);
                 d.glVertex2d(p.x, p.y);
             }
@@ -1306,13 +1315,13 @@ LensAnalysisInteract::drawNextSegment(OverlayDraw& d,
                                       double time,
                                       double l) const
 {
-    const LensAnalysis::Drawing drawing = _analysis->getDrawing(time);
+    const int drawing = _analysis->getDrawing(time);
 
     for (const ShownLine& s : shown) {
-        if ( (s.line != drawing.line) || s.points.empty() ) {
+        if ( (s.line != drawing) || s.points.empty() ) {
             continue;
         }
-        const OfxPointD& end = drawing.atStart ? s.points.front() : s.points.back();
+        const OfxPointD& end = s.points.back();
         if ( std::isnan(end.x) ) {
             continue;
         }
@@ -1493,9 +1502,9 @@ LensAnalysisInteract::penMotion(const PenArgs &args)
         return false;
     }
     const std::vector<ShownLine> shown = LensLinesOverlay::showLines(_analysis->getLines(), args.time, _analysis->getView(args.time), args.pixelScale);
-    const Hit hover = hit(shown, args.pixelScale);
+    const Hit hover = hit(shown, args);
     // the segment of the line being drawn and the error follow the pen
-    const bool follows = (_analysis->getDrawing(args.time).line >= 0) || ( hover.valid() && _analysis->isSolved() );
+    const bool follows = (_analysis->getDrawing(args.time) >= 0) || ( hover.valid() && _analysis->isSolved() );
     const bool moved = !wasInside || (previous.x != _pen.x) || (previous.y != _pen.y);
     if ( (hover != _hover) || (follows && moved) ) {
         _hover = hover;
@@ -1522,37 +1531,41 @@ LensAnalysisInteract::penDownAddLine(const PenArgs &args,
         return true;
     }
     const View view = _analysis->getView(args.time);
-    LensAnalysis::Drawing drawing = _analysis->getDrawing(args.time);
+    int drawing = _analysis->getDrawing(args.time);
     Lines base = _analysis->getLines();
-    const Hit h = hit(shown, args.pixelScale);
-    if (h.valid()) {
-        const int last = static_cast<int>( base[h.line].points.size() ) - 1;
-        if (drawing.line < 0) {
-            if ( (h.point == 0) || (h.point == last) ) {
-                drawing.line = h.line;
-                drawing.atStart = (h.point != last);
-                _analysis->setDrawing(drawing);
-
-                return true; // it goes on with that line, from the next click
-            }
-        } else if ( (h.line == drawing.line) && ( h.point == (drawing.atStart ? 0 : last) ) ) {
+    const Hit h = hit(shown, args);
+    const bool starts = (drawing < 0);
+    if ( h.valid() && !starts ) {
+        const OfxPointD& taken = base[h.line].points[h.point];
+        const OfxPointD& last = base[drawing].points.back();
+        if ( (taken.x == last.x) && (taken.y == last.y) ) {
             return true; // the second click of a double click: a second point there would say nothing
         }
     }
-    if (drawing.line < 0) {
-        drawing.line = static_cast<int>( base.size() );
-        drawing.atStart = false;
+    if ( h.valid() && starts && (base[h.line].points.size() == 1) ) {
+        // a line that was ended after its first point: goes on with it, since another one there would hide it
+        _analysis->clearSelection();
+        _analysis->setDrawing(h.line);
+
+        return true;
+    }
+    const bool isLast = h.valid() && ( h.point + 1 == static_cast<int>( base[h.line].points.size() ) );
+    const bool sharesPoint = starts && ( isLast || (h.point == 0) ); // with the end of another line
+    if (starts) {
+        drawing = static_cast<int>( base.size() );
         Line line;
         line.time = args.time;
+        if (sharesPoint) {
+            line.points.push_back(base[h.line].points[h.point]);
+        }
         base.push_back(line);
     }
-    if ( !LensLinesOverlay::addPoint(drawing.line, drawing.atStart, view, _pen, &base) ) {
+    if ( !sharesPoint && !LensLinesOverlay::addPoint(drawing, view, _pen, &base) ) {
         return true; // the original image has nothing there
     }
     _analysis->clearSelection();
     startEdit("Add a point to a line", std::move(base), view, /*changed=*/ true);
-    const std::vector<OfxPointD>& points = _edit.base[drawing.line].points;
-    _edit.moving[drawing.line][drawing.atStart ? 0 : points.size() - 1] = true;
+    _edit.moving[drawing].back() = !sharesPoint; // that point stays exactly there, even if the pen moves a little
     _edit.drawing = drawing;
 
     return true;
@@ -1562,7 +1575,7 @@ bool
 LensAnalysisInteract::penDownSelect(const PenArgs &args,
                                     const std::vector<ShownLine>& shown)
 {
-    const Hit h = hit(shown, args.pixelScale);
+    const Hit h = hit(shown, args);
     const bool shift = _effect->isShiftDown();
     Selection& selection = _analysis->selection(args.time);
 
@@ -1622,7 +1635,7 @@ LensAnalysisInteract::penDown(const PenArgs &args)
         _penDownTrapped = penDownAddLine(args, shown);
         break;
     case LensAnalysis::eToolAddPoint: {
-        const Hit h = hit(shown, args.pixelScale);
+        const Hit h = hit(shown, args);
         Lines base = _analysis->getLines();
         // not on a point: the line has one there
         if ( (h.segment < 0) || !LensLinesOverlay::insertPoint(h, view, _pen, &base) ) {
@@ -1635,7 +1648,7 @@ LensAnalysisInteract::penDown(const PenArgs &args)
         break;
     }
     case LensAnalysis::eToolRemovePoint: {
-        const Hit h = hit(shown, args.pixelScale);
+        const Hit h = hit(shown, args);
         if ( !h.valid() ) {
             break;
         }
@@ -1723,17 +1736,17 @@ bool
 LensAnalysisInteract::deletePoints(double time)
 {
     Lines lines = _analysis->getLines();
-    const LensAnalysis::Drawing drawing = _analysis->getDrawing(time);
+    const int drawing = _analysis->getDrawing(time);
 
-    if (drawing.line >= 0) {
-        std::vector<OfxPointD>& points = lines[drawing.line].points;
-        points.erase( drawing.atStart ? points.begin() : points.end() - 1 );
+    if (drawing >= 0) {
+        std::vector<OfxPointD>& points = lines[drawing].points;
+        points.pop_back();
         const bool empty = points.empty();
         if (empty) {
-            lines.erase(lines.begin() + drawing.line);
+            lines.erase(lines.begin() + drawing);
         }
         _analysis->setLines("Remove the last point", lines);
-        _analysis->setDrawing( empty ? LensAnalysis::Drawing() : drawing );
+        _analysis->setDrawing(empty ? -1 : drawing);
 
         return true;
     }
@@ -1754,7 +1767,7 @@ LensAnalysisInteract::keyDown(const KeyArgs &args)
     if ( !_analysis->isShown() ) {
         return false;
     }
-    const bool drawing = _analysis->getDrawing(args.time).line >= 0;
+    const bool drawing = _analysis->getDrawing(args.time) >= 0;
     bool caught = false;
     switch (args.keySymbol) {
     case kOfxKey_Escape:
@@ -1767,7 +1780,7 @@ LensAnalysisInteract::keyDown(const KeyArgs &args)
     case kOfxKey_Return:
     case kOfxKey_KP_Enter:
         if ( drawing && (_state == eStateIdle) ) {
-            _analysis->setDrawing( LensAnalysis::Drawing() );
+            _analysis->setDrawing(-1);
             caught = true;
         }
         break;
