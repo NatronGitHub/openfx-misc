@@ -235,8 +235,9 @@ gl_path=$(IFS=:; echo "${gl_dirs[*]}")
 shadertoy_bundle=$(cd "$top" && find "$@" \( -name openfx -o -name DebugProxy \) -prune -o \
                        -name Shadertoy.ofx.bundle -print -prune | head -1)
 case "$shadertoy_bundle" in ''|/*) ;; *) shadertoy_bundle=$top/${shadertoy_bundle#./} ;; esac
-# Windows: a native list (C:\...;D:\...), for the native hostDemo
-[ $windows = 0 ] || OFX_PLUGIN_PATH=$(cygpath -w -p "$OFX_PLUGIN_PATH")
+# Windows: a native list (C:\...;D:\...), for the native hostDemo (cygpath refuses an empty one: a prefix
+# with only Shadertoy)
+[ $windows = 0 ] || [ -z "$OFX_PLUGIN_PATH" ] || OFX_PLUGIN_PATH=$(cygpath -w -p "$OFX_PLUGIN_PATH")
 [ $windows = 0 ] || gl_path=$(cygpath -w -p "$gl_path")
 export OFX_PLUGIN_PATH
 echo "OFX_PLUGIN_PATH=$OFX_PLUGIN_PATH"

@@ -1,13 +1,34 @@
 Apply a [Shadertoy](http://www.shadertoy.com) fragment shader (multipass shaders and sound are not supported).
 
-This plugin implements [Shadertoy 0.8.8](https://www.shadertoy.com/about), but multipass shaders and sound are not supported. Some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.
+This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). Multipass shaders and sound are not supported, but some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.
 
-[Shadertoy 0.8.8](https://www.shadertoy.com/about) uses WebGL 1.0 (a.k.a. [GLSL ES 1.0](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf) from GLES 2.0), based on [GLSL 1.20](https://www.khronos.org/registry/OpenGL/specs/gl/GLSLangSpec.1.20.pdf).
+The "Shader Language" parameter, in the "Image Shader" group, gives the language of the shader source:
 
-Note that the more recent [Shadertoy 0.9.1](https://www.shadertoy.com/about) uses WebGL 2.0 (a.k.a. [GLSL ES 3.0](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf) from GLES 3.0), based on [GLSL 3.3](https://www.khronos.org/registry/OpenGL/specs/gl/GLSLangSpec.3.30.pdf).
+* __WebGL 2__: the language of the shaders of shadertoy.com since Shadertoy 0.9.1, [GLSL ES 3.0](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf). It is compiled as GLSL 3.30, and needs OpenGL 3.3 or later for a GPU render (always available on macOS).
+* __WebGL 1__ (the default): the language of the shaders of shadertoy.com until Shadertoy 0.8.8, [GLSL ES 1.0](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf), and of the presets. It is compiled as GLSL 1.20.
 
-This help only covers the parts of GLSL ES that are relevant for Shadertoy. For the complete specification please have a look at [GLSL ES 1.0 specification](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf) or pages 3 and 4 of the [OpenGL ES 2.0 quick reference card](https://www.khronos.org/opengles/sdk/docs/reference_cards/OpenGL-ES-2_0-Reference-card.pdf).
+This help only covers the parts of GLSL ES that are relevant for Shadertoy. For the complete specification please have a look at the [GLSL ES 3.0](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf) and [GLSL ES 1.0](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf) specifications, or at the [OpenGL ES 3.0](https://www.khronos.org/files/opengles3-quick-reference-card.pdf) and [OpenGL ES 2.0](https://www.khronos.org/files/opengles20-reference-card.pdf) quick reference cards.
 See also the [Shadertoy/GLSL tutorial](https://www.shadertoy.com/view/Md23DV).
+
+### Running a shader of shadertoy.com
+
+1. In the "Image Shader" group, copy the code of the "Image" tab of the shader into "Source". If the shader has a "Common" tab, copy the code of that tab first, and the code of the "Image" tab below it. Shaders with "Buffer" tabs are multipass shaders (see below).
+2. Set "Shader Language" to "WebGL 2", then press "Compile". If there is an error, the line numbers in its messages are those of "Source".
+3. Connect an image to each iChannel input that the shader uses, and set the filter and wrap parameters of that input as on the web site.
+
+A comment line `// Language: WebGL 2` (or `// Language: WebGL 1`) in the source sets "Shader Language" when the source is loaded from a file or a preset, pasted, or edited. Without this comment, "Shader Language" stays as it is, except when a preset is loaded: a preset without this comment is in WebGL 1. Undoing a paste brings back the source, but not "Shader Language".
+
+The differences with the web site are:
+
+* __Alpha:__ the alpha channel that the shader writes is kept in the output, where the web site shows an opaque image. Some shaders leave alpha to 0, and their image then disappears when it is merged over another one: add `fragColor.a = 1.;` at the end of `mainImage()`.
+* __Inputs:__ the channels are 2D images. Cubemaps, volumes, the keyboard, the microphone and the VR function `mainVR()` are not supported. As on the web site, a channel without an input is black and opaque.
+* __Time:__ `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. `iTimeDelta` is always the duration of one frame.
+* __Mouse:__ while "Mouse Pressed" is on, `iMouse.w` is positive at every frame, where on the web site it is positive only at the frame of the click.
+* __Date:__ `iDate` is computed from "Start Date" and the timeline, not from the clock.
+* __Sound:__ `iSampleRate` is always 44100.
+* __Other names:__ `iCh0` to `iCh3` and `st_assert()` do not exist.
+* __Variables:__ on the web site, the variables that the shader does not initialize are usually set to 0. Here their value depends on the graphics driver: initialize them.
+* __Gamma correction:__ see "Issues with Gamma correction" below.
 
 ### Image shaders
 
@@ -22,7 +43,7 @@ The resulting color is gathered in `fragColor` as a four component vector.
 ### Language:
 
 * __Preprocessor:__ `#` `#define` `#undef` `#if` `#ifdef` `#ifndef` `#else` `#elif` `#endif` `#error` `#pragma` `#extension` `#version` `#line`
-* __Operators:__ `()` `+` `-` `!` `*` `/` `%` `<` `>` `<=` `>=` `==` `!=` `&&` `||`
+* __Operators:__ `()` `+` `-` `!` `*` `/` `<` `>` `<=` `>=` `==` `!=` `&&` `||`
 * __Comments:__ `//` `/*` `*/`
 * __Types:__ void bool int float vec2 vec3 vec4 bvec2 bvec3 bvec4 ivec2 ivec3 ivec4 mat2 mat3 mat4 sampler2D
 * __Function Parameter Qualifiers:__ ~~none~~, in, out, inout
@@ -31,6 +52,7 @@ The resulting color is gathered in `fragColor` as a four component vector.
 * __Flow Control:__ if else for return break continue
 * __Output:__ vec4 fragColor
 * __Input:__ vec2 fragCoord
+* __WebGL 2 only:__ uint uvec2 uvec3 uvec4, mat2x3 and the other non-square matrices, integer operators (remainder, shifts, and bitwise and, or, exclusive or, not), `switch`, arrays with initial values (`float a[3] = float[3](1., 2., 3.);`) and a `.length()`, integer constants such as `0xffu`
 
 
 ### Built-in Functions [(details)](http://www.shaderific.com/glsl-functions/)
@@ -132,6 +154,26 @@ The resulting color is gathered in `fragColor` as a four component vector.
 * vec4 texture2DProjGradEXT(sampler2D sampler, vec4 P, vec2 dPdx, vec2 dPdy)
 * vec4 textureCubeGradEXT(samplerCube sampler, vec3 P, vec3 dPdx, vec3 dPdy)
 
+In WebGL 2, the functions above with a name that starts with texture2D or textureCube do not exist, and the lookup functions are:
+
+* vec4 texture(sampler2D sampler, vec2 coord)
+* vec4 texture(sampler2D sampler, vec2 coord, float bias)
+* vec4 textureLod(sampler2D sampler, vec2 coord, float lod)
+* vec4 textureGrad(sampler2D sampler, vec2 P, vec2 dPdx, vec2 dPdy)
+* vec4 textureProj(sampler2D sampler, vec3 coord)
+* vec4 texelFetch(sampler2D sampler, ivec2 pixel, int lod)
+* ivec2 textureSize(sampler2D sampler, int lod)
+
+#### WebGL 2 Functions
+
+* *type* sinh, cosh, tanh, asinh, acosh, atanh (*type* x)
+* *type* trunc, round, roundEven (*type* x)
+* *type* modf (*type* x, out *type* i)
+* mat transpose (mat m), mat inverse (mat m), float determinant (mat m), mat outerProduct (vec c, vec r)
+* bvec isnan (*type* x), bvec isinf (*type* x)
+* floatBitsToInt, floatBitsToUint, intBitsToFloat, uintBitsToFloat
+* packHalf2x16, unpackHalf2x16, packUnorm2x16, unpackUnorm2x16, packSnorm2x16, unpackSnorm2x16
+
 #### Function Derivatives
 
 * *type* dFdx( *type* x ), dFdy( *type* x )
@@ -141,7 +183,7 @@ The resulting color is gathered in `fragColor` as a four component vector.
 ### How-to
 
 * __Use structs:__ `struct myDataType { float occlusion; vec3 color; }; myDataType myData = myDataType(0.7, vec3(1.0, 2.0, 3.0));`
-* __Initialize arrays:__ arrays cannot be initialized in WebGL.
+* __Initialize arrays:__ arrays cannot be initialized in WebGL 1. In WebGL 2: `float a[2] = float[2](1., 2.);`
 * __Do conversions:__ `int a = 3; float b = float(a);`
 * __Do component swizzling:__ `vec4 a = vec4(1.0,2.0,3.0,4.0); vec4 b = a.zyyw;`
 * __Access matrix components:__ `mat4 m; m[1] = vec4(2.0); m[0][0] = 1.0; m[2][3] = 2.0;`
@@ -164,8 +206,8 @@ Type | Name | Function | Description
 vec3 | iResolution | image | The viewport resolution (z is pixel aspect ratio, usually 1.0)
 float | iTime | image/sound | Current time in seconds
 float | iTimeDelta | image | Time it takes to render a frame, in seconds
-int | iFrame | image | Current frame
-float | iFrameRate | image | Number of frames rendered per second
+int | iFrame | image | Current frame (the frame number on the timeline)
+float | iFrameRate | image | Number of frames per second (WebGL 2 only)
 float | iChannelTime["STRINGISE(NBINPUTS)"] | image | Time for channel (if video or sound), in seconds
 vec3 | iChannelResolution["STRINGISE(NBINPUTS)"] | image/sound | Input texture resolution for each channel
 vec2 | iChannelOffset["STRINGISE(NBINPUTS)"] | image | Input texture offset in pixel coords for each channel
@@ -177,7 +219,7 @@ vec2 | iRenderScale | image | The OpenFX render scale (e.g. 0.5,0.5 when renderi
 
 
 ### Shadertoy Outputs
-For image shaders, fragColor is used as output channel. It is not, for now, mandatory but recommended to leave the alpha channel to 1.0.
+For image shaders, fragColor is used as output channel. Its alpha channel is the alpha channel of the output image: set it to 1.0 for an opaque image.
 
 For sound shaders, the mainSound() function returns a vec2 containing the left and right (stereo) sound channel wave data.
 
@@ -205,6 +247,8 @@ The extensions are:
   `// iChannel1: Noise (A noise texture to be used for random number calculations. The texture should not be frame-varying.)`
 * This one also sets the filter and wrap parameters:
   `// iChannel0: Source (Source image.), filter=linear, wrap=clamp`
+* The following comment line sets the "Shader Language" parameter when the source is loaded, pasted or edited (possible values are WebGL 1 and WebGL 2):
+  `// Language: WebGL 2`
 * And this one sets the output bounding box (possible values are Default, Union, Intersection, and iChannel0 to iChannel3):
   `// BBox: iChannel0`
 

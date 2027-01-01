@@ -45,6 +45,39 @@ _stoy "unconnected channels" unconnected.glsl float "mean=0.5,0,0,1" "" "-i iCha
 # with the alpha of its input. At every depth
 _stoy "Alpha images" alpha.glsl "*" "mean=0.4+comps=Alpha" "" "-i iChannel0=solid:0.8,0.8,0.8,0.8#alpha $_none --frames 0"
 
+# Functional: Shader Language, WebGL 1 (the default) and WebGL 2 (GLSL ES 3.00). The shaders that check themselves are
+# green, or red at a hundredth of the number of the first check that fails
+_green="mean=0,1,0,1+tol=1e-6"
+_webgl2="shaderLanguage=1 -s imageShaderCompile"
+# - what GLSL ES 3.00 adds, with the image of each depth; the comment "// Language: WebGL 2" of the file sets the language
+_stoy "WebGL 2 language" webgl2.glsl "*" "$_green+value:shaderLanguage=1" "" "mipmap0=2 -i iChannel0=checker:8 $_none --frames 0"
+# - the uniforms
+_uniforms="mouseParams=1 mousePosition=100,200 mouseClick=20,40 mousePressed=1 startDate=2026,11,31,1000 -i iChannel0=ramp $_none --scale 0.5 --frames 50"
+_stoy "WebGL 1 uniforms" uniforms.glsl float "$_green" "" "$_uniforms"
+_stoy "WebGL 2 uniforms" uniforms.glsl float "$_green" "" "$_webgl2 $_uniforms"
+# - the parameters that Auto. Params makes from the uniforms and the comments
+_stoy "WebGL 2 parameters" params.glsl float "mean=0.25,0.5,0.75,1+value:paramCount=6+value:paramMaxFloat0=2+value:paramMinInt1=1+value:paramMaxInt1=7+value:paramDefaultVec34=0.25,0.25,0.5+value:inputEnable1=0+value:bbox=4+value:mipmap0=0+value:wrap0=1" "" "-s autoParams -i iChannel0=solid:1,1,1,1 $_none --frames 0"
+# - the channels of WebGL 1, above, in WebGL 2
+_stoy "WebGL 2 iFrame" iframe.glsl float "mean=0.5,0.25,0.125,1" "" "$_webgl2 -i iChannel0=none $_none --frames 5"
+_stoy "WebGL 2 unconnected channels" unconnected.glsl float "mean=0.5,0,0,1" "" "$_webgl2 -i iChannel0=solid:0.5,0.5,0.5,1 $_none --frames 0"
+_stoy "WebGL 2 Alpha images" alpha.glsl "*" "mean=0.4+comps=Alpha" "" "$_webgl2 -i iChannel0=solid:0.8,0.8,0.8,0.8#alpha $_none --frames 0"
+# - a tile is the same region of the full image
+_stoy "WebGL 2 tile" webgl2.glsl float "$_green+tile" "" "mipmap0=2 -i iChannel0=checker:8 $_none --frames 0 --window 16,8,48,40"
+# - the bounding box of iChannel0, which is not at the origin
+_stoy "WebGL 2 bounding box" iframe.glsl float "mean=0.1,0.05,0.025,1+bounds=8,8,40,32" "" "$_webgl2 bbox=4 -i iChannel0=rod:8,8,40,32 $_none --scale 1 --par=1 --frames 1"
+# - a preset is in WebGL 1, whatever the language was; the default source is valid in both, with the same image
+for _gpu in "OpenGL opengl" "CPU cpu"; do
+    tests+=("Shadertoy ${_gpu% *} preset sets WebGL 1|net.sf.openfx.Shadertoy|general|float|value:shaderLanguage=0||--gpu=${_gpu#* } shaderLanguage=1 imageShaderPreset=1 --frames 0 --scale 0.1"
+            "Shadertoy ${_gpu% *} WebGL 2 default source|net.sf.openfx.Shadertoy|general|*|mean=0.511,0.505,0.5,1+framesdiffer||--gpu=${_gpu#* } shaderLanguage=1 -i iChannel0=ramp")
+done
+# - the messages: what needs the other language, and the line of an error (with an extra parameter: in an OSMesa
+#   Shadertoy, the cleanup after the error took the parameter's value for an OpenGL object, and crashed)
+_param="paramCount=1 paramType0=3 paramName0=amount"
+_stoy "WebGL 2 shader in WebGL 1" texelfetch.glsl float "" "error:a WebGL 2 function~texelFetch needs Shader Language WebGL 2" "-i iChannel0=ramp $_none --frames 0"
+_stoy "WebGL 1 shader in WebGL 2" iglobaltime.glsl float "" "error:a WebGL 1 uniform~iGlobalTime needs Shader Language WebGL 1" "$_webgl2 -i iChannel0=ramp $_none --frames 0"
+_stoy "WebGL 1 error line" error.glsl float "" "error:line 7~0[:(]7[:()].*undeclaredVariable" "$_param -i iChannel0=ramp $_none --frames 0"
+_stoy "WebGL 2 error line" error.glsl float "" "error:line 7~0[:(]7[:()].*undeclaredVariable" "$_webgl2 $_param -i iChannel0=ramp $_none --frames 0"
+
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
 # renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
 # Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
@@ -55,5 +88,5 @@ if [ -n "$shadertoy_bundle" ]; then
         tests+=("Shadertoy OpenGL preset $_name|net.sf.openfx.Shadertoy|general|float|maxsec=120||--gpu=opengl -i iChannel0=ramp -i iChannel1=checker:8 imageShaderPreset=$_i --frames 0 --scale 0.25")
     done < <(shadertoy_presets "$shadertoy_bundle")
 fi
-unset _i _name _none _stoy_dir
+unset _i _name _none _stoy_dir _gpu _green _webgl2 _uniforms _param
 unset -f _stoy

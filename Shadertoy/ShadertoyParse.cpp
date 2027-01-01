@@ -29,7 +29,10 @@
 #include <cstdio>
 #include <cassert>
 #include <algorithm>
+#include <initializer_list>
 #include <iostream>
+#include <iterator>
+#include <set>
 
 using namespace std;
 
@@ -204,31 +207,35 @@ getChannelInfo(const char* fragmentShader,
     }
 } // getChannelInfo
 
+// the value of the first of the comments in tags found in the source (the text that follows it), or NULL
+static const char*
+findComment(const char* fragmentShader,
+            std::initializer_list<const char*> tags)
+{
+    for (const char* tag : tags) {
+        const char* found = strstr(fragmentShader, tag);
+        if (found != NULL) {
+            found += strlen(tag);
+            while ( isspacenonewline(*found) ) {
+                ++found;
+            }
+
+            return found;
+        }
+    }
+
+    return NULL;
+}
+
 void
 getBboxInfo(const char* fragmentShader,
             ShadertoyPlugin::BBoxEnum& bbox)
 {
-    const char* tok = "// BBox:";
-    const char* tokpos = strstr(fragmentShader, tok);
-
-    if (tokpos == NULL) {
-        const char* tok = "// Bbox:";
-        tokpos = strstr(fragmentShader, tok);
-        if (tokpos == NULL) {
-            const char* tok = "// bbox:";
-            tokpos = strstr(fragmentShader, tok);
-            if (tokpos == NULL) {
-                return;
-            }
-        }
+    const char* sstart = findComment(fragmentShader, {"// BBox:", "// Bbox:", "// bbox:"});
+    if (sstart == NULL) {
+        return;
     }
 
-    //printf("found bbox!\n");
-    const char* sstart = tokpos + strlen(tok);
-    // remove spaces from start
-    while ( isspacenonewline(*sstart) ) {
-        ++sstart;
-    }
     if ( (std::strncmp(sstart, "Default", 7) == 0) || (std::strncmp(sstart, "default", 7) == 0) ) {
         bbox = ShadertoyPlugin::eBBoxDefault;
     }
@@ -244,6 +251,113 @@ getBboxInfo(const char* fragmentShader,
         }
     }
 }
+
+bool
+getLanguageInfo(const char* fragmentShader,
+                ShadertoyPlugin::ShaderLanguageEnum& language)
+{
+    const char* value = findComment(fragmentShader, {"// Language:", "// language:", "//Language:", "//language:"});
+    if (value == NULL) {
+        return false;
+    }
+    // "WebGL 2", "WebGL2" or "webgl2", and any text after it
+    for (const char* name = "webgl"; *name; ++name, ++value) {
+        if (std::tolower( (unsigned char)*value ) != *name) {
+            return false; // another language (e.g. GLSL): not ours
+        }
+    }
+    while ( isspacenonewline(*value) ) {
+        ++value;
+    }
+    if ( ( (*value != '1') && (*value != '2') ) || std::isdigit( (unsigned char)value[1] ) ) {
+        return false;
+    }
+    language = (*value == '2') ? ShadertoyPlugin::eShaderLanguageWebGL2 : ShadertoyPlugin::eShaderLanguageWebGL1;
+
+    return true;
+}
+
+// The identifiers of a GLSL text, without those of its comments.
+static std::set<std::string>
+identifiers(const std::string& text)
+{
+    std::set<std::string> ids;
+    std::size_t i = 0;
+    while ( i < text.size() ) {
+        const unsigned char c = (unsigned char)text[i];
+        if (text.compare(i, 2, "//") == 0) {
+            i = text.find('\n', i);
+        } else if (text.compare(i, 2, "/*") == 0) {
+            i = text.find("*/", i + 2);
+            if (i != std::string::npos) {
+                i += 2;
+            }
+        } else if ( std::isalnum(c) || (c == '_') ) { // (also a number: 1u or 2.0f are not identifiers)
+            std::size_t end = i;
+            while ( end < text.size() && ( std::isalnum( (unsigned char)text[end] ) || (text[end] == '_') ) ) {
+                ++end;
+            }
+            ids.insert( text.substr(i, end - i) );
+            i = end;
+        } else {
+            ++i;
+        }
+    }
+
+    return ids;
+}
+
+std::string
+getLanguageHint(const std::string& source,
+                const std::string& log,
+                ShadertoyPlugin::ShaderLanguageEnum language)
+{
+    // what only the other language has
+    static const char* const webGL2Only[] = {
+        "texelFetch", "texelFetchOffset", "textureLod", "textureLodOffset", "textureGrad", "textureGradOffset",
+        "textureOffset", "textureProj", "textureProjLod", "textureProjGrad", "textureSize", "uint", "uvec2", "uvec3", "uvec4",
+        "floatBitsToInt", "floatBitsToUint", "intBitsToFloat", "uintBitsToFloat", "packHalf2x16", "unpackHalf2x16",
+        "packUnorm2x16", "unpackUnorm2x16", "packSnorm2x16", "unpackSnorm2x16", "switch", "iFrameRate", "HW_PERFORMANCE"
+    };
+    // only if the compiler complains about them: shaders written for WebGL 1 often define these themselves
+    static const char* const webGL2Functions[] = {
+        "round", "roundEven", "trunc", "modf", "isnan", "isinf", "inverse", "determinant", "sinh", "cosh", "tanh",
+        "asinh", "acosh", "atanh"
+    };
+    // only if the compiler complains about them: Mesa accepts texture2D in WebGL 2
+    static const char* const webGL1Only[] = {
+        "texture2D", "texture2DLod", "texture2DLodEXT", "texture2DGradEXT", "texture2DProj", "textureCube", "iGlobalTime",
+        "gl_FragColor", "gl_FragData", "varying", "attribute"
+    };
+    const std::set<std::string> inSource = identifiers(source);
+    const std::set<std::string> inLog = identifiers(log);
+    const bool isWebGL2 = (language == ShadertoyPlugin::eShaderLanguageWebGL2);
+    std::string found;
+    const auto search = [&](const char* const* begin, const char* const* end, bool needsLog) {
+                            for (const char* const* it = begin; it != end; ++it) {
+                                const bool logged = inLog.count(*it) > 0;
+                                // the first one that the compiler names, else the first one of the source
+                                if ( inSource.count(*it) && ( logged || (!needsLog && found.empty() ) ) ) {
+                                    found = *it;
+                                    if (logged) {
+                                        return true;
+                                    }
+                                }
+                            }
+
+                            return false;
+                        };
+    if (isWebGL2) {
+        search(std::begin(webGL1Only), std::end(webGL1Only), true);
+    } else if ( !search(std::begin(webGL2Only), std::end(webGL2Only), false) ) {
+        search(std::begin(webGL2Functions), std::end(webGL2Functions), true);
+    }
+    if ( found.empty() ) {
+        return std::string();
+    }
+
+    return found + " needs Shader Language " + (isWebGL2 ? "WebGL 1" : "WebGL 2");
+} // getLanguageHint
 
 void
 getExtraParameterInfo(const char* fragmentShader,

@@ -67,6 +67,11 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   whose inputs are cropped to the region of interest) and a few render
   rules (a mask without an image, Output Destination, Morph with Mix 0);
   skipped without `ofxh`.
+- `test_shadertoy_host.py`: Shadertoy on the same `ofxh` host, without a
+  reference: instances whose Shader Language and Source change between the
+  renders, rendered in turn, with OpenGL (and on the CPU with the OSMesa
+  Shadertoy), and the host's OpenGL state before and after a render
+  (`host_gl_state.py`); skipped without `ofxh` or an OpenGL context.
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label

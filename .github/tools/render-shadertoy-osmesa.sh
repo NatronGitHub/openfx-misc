@@ -14,6 +14,8 @@
 # (hostDemo fails a float output with NaN). On macOS, each architecture of the bundle that the
 # machine can run (x86_64 through Rosetta, if installed) is tested, with the same architecture of
 # hostDemo.
+# At the end, rendertest.sh (or the command $RENDERTEST, for this script's own test) checks the values
+# of its "Shadertoy CPU" renders: the two shader languages, the uniforms, and the error messages.
 #
 # Usage: .github/tools/render-shadertoy-osmesa.sh PLUGINS_DIR HOSTDEMO
 #   PLUGINS_DIR: the directory of Shadertoy.ofx.bundle (e.g. <prefix>/OFX/Plugins)
@@ -153,3 +155,7 @@ if [ "$(uname)" = Darwin ]; then
 else
     run
 fi
+
+# (on macOS, with the architecture that hostDemo runs as here)
+echo "== Shadertoy CPU renders of rendertest.sh"
+RENDERTEST_ONLY='^Shadertoy CPU' HOSTDEMO=$hostdemo "${RENDERTEST:-$(dirname "$0")/rendertest.sh}" "$plugins"
