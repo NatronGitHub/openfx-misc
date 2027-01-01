@@ -180,6 +180,14 @@ env:
     ${{ github.repository == 'NatronGitHub/openfx-misc' && github.ref == 'refs/heads/master' &&
     (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
 
+  # CUDA renders in the Rocky Linux 9 and UCRT64 jobs (OFXMISC_GPU_CUDA): on pull requests, merge groups
+  # and manual runs of other branches, so that every change builds and checks them; not on pushes and
+  # manual runs on master, whose bundles Natron's testing bundles are: they are as the releases. So the
+  # configuration of these bundles (OFF) is not built on Rocky Linux 9 and UCRT64 before the merge, only by
+  # the Ubuntu job. The clang that compiles the kernels is the distribution's, unpinned: if an update of it
+  # breaks these jobs, one of which is required, set this to OFF until it is fixed.
+  GPU_CUDA: ${{ (github.event_name == 'push' || github.ref == 'refs/heads/master') && 'OFF' || 'ON' }}
+
   # ccache (see the header): the size limit of each job's cache (compressed, as ccache 4 does by
   # default). Each push to master saves a new set of the three (their keys have the commit), so the
   # repository's 10 GB cache limit is reached after a few pushes: GitHub then evicts the least recently
@@ -464,8 +472,9 @@ jobs:
       - name: Test crc-compare.sh (offline)
         # on hand-made kept renders, with a stub rendertest.sh (issue #485)
         run: .github/tools/tests/regression/crc-compare-test.sh
-      - name: Test rendertest.sh's GPU device check (offline)
-        # RENDERTEST_GPU=opencl or metal without such a device is an error, with a stub hostDemo
+      - name: Test rendertest.sh's GPU checks (offline)
+        # RENDERTEST_GPU=opencl, metal or cuda without such a device, or without a render on it, is an
+        # error, with a stub hostDemo
         run: .github/tools/tests/regression/rendertest-gpu-devices-test.sh
       - name: Test lib.sh's Windows time limit (offline)
         # run_with_watchdog and kill_tree, the Windows path forced, with stub ps and taskkill
@@ -583,6 +592,10 @@ jobs:
           fi
       - name: Load test
         run: .github/tools/loadtest.sh install
+      - name: No CUDA without OFXMISC_GPU_CUDA
+        # this job builds without CUDA (the default; the Rocky Linux 9 and UCRT64 jobs build with it):
+        # the plug-ins must not declare it
+        run: .github/tools/check-cuda.sh OFF install install/bin/hostDemo
       - name: Unload test
         # every binary is really unloaded by dlclose() and loads again (openfx's
         # plugin-unload-test): no STB_GNU_UNIQUE symbol pins it, and it has no thread-local
@@ -777,9 +790,11 @@ jobs:
         run: |
           ccache -z
       - name: Build (release)
-        # deployed, as release.yml; hostDemo for the smoke test (not packaged)
+        # deployed, as release.yml; hostDemo for the smoke test (not packaged); GPU_CUDA: CUDA
+        # renders, whose kernels Rocky's clang compiles (rocky9-setup.sh)
         run: |
-          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $CCACHE_LAUNCHERS -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $CCACHE_LAUNCHERS -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON \
+              -DOFXMISC_GPU_CUDA="$GPU_CUDA"
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Download the prebuilt OSMesa
@@ -815,6 +830,10 @@ jobs:
         run: |
           .github/tools/loadtest.sh install
           .github/tools/loadtest.sh install-shadertoy-osmesa
+      - name: CUDA renders (built in the bundles and declared, or neither)
+        # no runner has an NVIDIA GPU: the renders are tested on one by hand (rendertest.sh,
+        # RENDERTEST_GPU=cuda); the load, unload and smoke tests here run these bundles without a driver
+        run: .github/tools/check-cuda.sh "$GPU_CUDA" install install/bin/hostDemo
       - name: Unload test
         # the OSMesa Shadertoy has thread-local variables (the static Mesa and LLVM): a known
         # limitation, reported as a warning, as in release.yml
@@ -945,12 +964,14 @@ jobs:
           pacman -Qlq mingw-w64-ucrt-x86_64-mesa | grep -E '^/ucrt64/bin/[^/]+\.dll$' | while read -r f; do mv "$f" "$mesa/"; done
           ls "$mesa"
           test -f "$mesa/opengl32.dll"
-      - name: Install ccache and pkgconf
+      - name: Install ccache, pkgconf and clang
         # with pacman, not in setup-msys2's install: its cache key, shared with nightly.yml, stays the
-        # same (pkgconf: the OSMesa Shadertoy reads osmesa-install's osmesa.pc, OSMESA_PKGCONFIG_STATIC)
+        # same (pkgconf: the OSMesa Shadertoy reads osmesa-install's osmesa.pc, OSMESA_PKGCONFIG_STATIC;
+        # clang: compiles the CUDA kernels only, GPU_CUDA)
         run: |
           set -eo pipefail
-          pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-ccache mingw-w64-ucrt-x86_64-pkgconf
+          pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-ccache mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-clang
+          clang++ --version
       - name: ccache directory and key
         id: ccache
         # CCACHE_DIR in the workspace (also in a container, where the workspace is mounted); the key's
@@ -978,8 +999,10 @@ jobs:
           # MSYS2's Python, which has python-numpy: find_package(Python3) would take the runner's own
           # Python first, without NumPy (MatchGrade's Pitie ctests need it: MATCHGRADE_REQUIRE_NUMPY)
           test -x /ucrt64/bin/python.exe
+          # (GPU_CUDA: CUDA renders; GCC compiles the C++ code, and MSYS2's clang the kernels)
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $WINDOWS_OPTIONS $CCACHE_LAUNCHERS -DPython3_EXECUTABLE="$(cygpath -m /ucrt64/bin/python.exe)" \
-              -DMATCHGRADE_REQUIRE_NUMPY=ON
+              -DMATCHGRADE_REQUIRE_NUMPY=ON -DOFXMISC_GPU_CUDA="$GPU_CUDA" \
+              -DSUPPORTEXT_CUDA_CLANG="$(cygpath -m /ucrt64/bin/clang++.exe)"
           .github/tools/check-x86-64-v2.sh build -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
@@ -1000,6 +1023,12 @@ jobs:
         run: |
           set -eo pipefail
           .github/tools/loadtest.sh install
+      - name: CUDA renders (built in the bundles and declared, or neither)
+        # no runner has an NVIDIA GPU: the renders are tested on one by hand (rendertest.sh,
+        # RENDERTEST_GPU=cuda); the load, unload and smoke tests here run these bundles without a driver
+        run: |
+          set -eo pipefail
+          .github/tools/check-cuda.sh "$GPU_CUDA" install install/bin/hostDemo.exe
       - name: Time limit check (a native program killed by run_with_timeout)
         # lib.sh's run_with_timeout (the per-render time limit of smoketest.sh and rendertest.sh)
         # must stop a native Windows program, and its children (#508): PING.EXE for 60 s, killed
