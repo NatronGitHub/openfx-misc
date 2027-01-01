@@ -54,9 +54,9 @@ name: Binary release
 # selected ref: every job checks out the source (the tag, or the ref), and the commit of the
 # workflow (github.sha) into .release-tools (sparse: .github and CImg's CeCILL-C text), whose
 # check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
-# render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, check-x86-64-v2.sh, package-release.sh
-# and .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag (one that
-# check-release-source.sh accepts: from SupportExt's msvc-dev action on). The source keeps its own
+# render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, check-x86-64-v2.sh, check-cuda.sh,
+# package-release.sh and .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an
+# older tag (one that check-release-source.sh accepts: from SupportExt's msvc-dev action on). The source keeps its own
 # CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to its plug-ins;
 # ofxload.cpp) and its SupportExt, whose .github/actions/msvc-dev the MSVC jobs use;
 # check-release-source.sh fails at once when the source lacks the CMake options, test scripts or
@@ -298,9 +298,10 @@ jobs:
           "$TOOLS"/rocky9-setup.sh gl
       - name: Build the full set (Shadertoy with OSMesa), DenoiseSharpen and NoOp
         # --as-needed: Shadertoy only links the libraries of llvm-config --system-libs that
-        # LLVM's code in it uses (not libxml2)
+        # LLVM's code in it uses (not libxml2). OFXMISC_GPU_CUDA: CUDA renders, whose kernels Rocky's
+        # clang compiles (rocky9-setup.sh)
         run: |
-          cmake -S . -B build -G Ninja $CMAKE_OPTIONS \
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFXMISC_GPU_CUDA=ON \
               -DUSE_OSMESA=ON ${OSMESA_LINUX_OPTIONS:--DOSMESA_PATH=/opt/osmesa -DLLVM_PATH=/usr -DOSMESA_LICENSES_DIR=/opt/osmesa/licenses} \
               -DCMAKE_MODULE_LINKER_FLAGS=-Wl,--as-needed
           cmake --build build -j4
@@ -334,6 +335,15 @@ jobs:
           .github/tools/loadtest.sh install-shadertoy
           .github/tools/loadtest.sh install-denoisesharpen
           .github/tools/loadtest.sh install-noop
+      - name: CUDA kernels (CUDA renders built in the bundles and declared)
+        # no runner has an NVIDIA GPU: nothing renders with CUDA here (ci.yml). Skipped for a source
+        # older than OFXMISC_GPU_CUDA (an undeclared option has no BOOL type in the cache)
+        run: |
+          if grep -qx 'OFXMISC_GPU_CUDA:BOOL=ON' build/CMakeCache.txt; then
+            "$TOOLS"/check-cuda.sh ON install install/bin/hostDemo
+          else
+            echo "::notice::this source has no OFXMISC_GPU_CUDA: no CUDA renders"
+          fi
       - name: Unload test
         # Every binary is really unloaded by dlclose() and loads again, and has no thread-local
         # variables (PT_TLS: macOS would never unload it; .github/tools/unloadtest.sh, with the
@@ -692,6 +702,15 @@ jobs:
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-shadertoy-osmesa
+      - name: CUDA kernels (x64; CUDA renders built in the bundles and declared)
+        # as on Linux (msvc-build.sh: x64 only, compiled by the runner's LLVM)
+        if: matrix.arch == 'x64'
+        run: |
+          if tr -d '\r' < msvc/build/CMakeCache.txt | grep -x 'OFXMISC_GPU_CUDA:BOOL=ON' > /dev/null; then
+            "$TOOLS"/check-cuda.sh ON msvc/install msvc/hostdemo/bin/hostDemo.exe
+          else
+            echo "::notice::this source has no OFXMISC_GPU_CUDA: no CUDA renders"
+          fi
       - name: Render test of the shipped Shadertoy (OSMesa)
         # as on Linux and macOS: describe, render frame 0 on the CPU, check that it is not empty,
         # and render every preset (no compile error, no NaN), with the MSVC hostDemo

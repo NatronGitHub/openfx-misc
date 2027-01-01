@@ -33,6 +33,10 @@
 # build (an Arm64EC build must not reuse a CMake cache, or the linker inputs, of an older one).
 # x64: built for x86-64-v2 (/arch:SSE4.2, openfx's OFX_X86_64_V2): the binaries need an x86-64
 # processor with SSE4.2.
+# x64: the plug-ins that render on the GPU also render with CUDA (OFXMISC_GPU_CUDA). clang, from
+# $CUDA_CLANG (default: the LLVM installed in "C:/Program Files/LLVM", as on GitHub's Windows
+# runners), compiles only their kernels, into PTX: it must be a clang 18 or later with the NVPTX
+# target, else the configure fails. Not for arm64x: NVIDIA has no driver for Windows on Arm.
 # Static CRT (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded, /MT): no vcruntime/msvcp DLL to ship; the
 # check below fails on an import of an MSVC runtime DLL.
 # No OpenMP: if it is ever enabled for MSVC, vcomp140.dll must be shipped app-local in the bundle
@@ -129,7 +133,11 @@ rm -rf "$out/build" "$out/build-arm64" "$out/build-arm64x" "$out/install" "$out/
     "$out/build-hostdemo" "$out/hostdemo" "$out/build-shadertoy-osmesa" "$out/install-shadertoy-osmesa"
 mkdir -p "$out/install-denoisesharpen" "$out/install-noop" # (empty with --no-standalone)
 if [ "$arch" = x64 ]; then
-    build "$out/build" "$out/install" Win64
+    # (not the clang of the PATH, which may be Visual Studio's own)
+    clang=${CUDA_CLANG:-$(cygpath -u "${PROGRAMFILES:-C:\\Program Files}")/LLVM/bin/clang++.exe}
+    echo "CUDA kernels: $clang"
+    "$clang" --version || { echo "ERROR: no clang++ for the CUDA kernels: install LLVM, or set CUDA_CLANG"; exit 1; }
+    build "$out/build" "$out/install" Win64 -DOFXMISC_GPU_CUDA=ON -DSUPPORTEXT_CUDA_CLANG="$(w "$clang")"
     reuse_pocketfft "$out/build"
 else
     rm -rf "$out/install-arm64" "$out/install-arm64-denoisesharpen" "$out/install-arm64-noop" "$out/arm64x"

@@ -821,6 +821,11 @@ jobs:
             OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
             OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
             OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-shadertoy-osmesa; } 2>&1 | tee test-results/loadtest.txt
+      - name: CUDA kernels (x64; CUDA renders built in the bundles and declared)
+        # msvc-build.sh builds x64 with CUDA, compiled by the runner's LLVM; no runner has an NVIDIA
+        # GPU, so nothing renders with it (ci.yml)
+        if: matrix.arch == 'x64'
+        run: .github/tools/check-cuda.sh ON msvc/install msvc/hostdemo/bin/hostDemo.exe 2>&1 | tee test-results/cuda.txt
       - name: Time limit check (a native program killed by run_with_timeout)
         # as ci.yml's UCRT64 job, in Git for Windows' bash (#508): lib.sh's run_with_timeout, the
         # per-render time limit of smoketest.sh, must stop a native program and its children

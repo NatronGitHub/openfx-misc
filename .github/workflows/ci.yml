@@ -181,13 +181,11 @@ env:
     ${{ github.repository == 'NatronGitHub/openfx-misc' && github.ref == 'refs/heads/master' &&
     (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
 
-  # CUDA renders in the Rocky Linux 9 and UCRT64 jobs (OFXMISC_GPU_CUDA): on pull requests, merge groups
-  # and manual runs of other branches, so that every change builds and checks them; not on pushes and
-  # manual runs on master, whose bundles Natron's testing bundles are: they are as the releases. So the
-  # configuration of these bundles (OFF) is not built on Rocky Linux 9 and UCRT64 before the merge, only by
-  # the Ubuntu job. The clang that compiles the kernels is the distribution's, unpinned: if an update of it
-  # breaks these jobs, one of which is required, set this to OFF until it is fixed.
-  GPU_CUDA: ${{ (github.event_name == 'push' || github.ref == 'refs/heads/master') && 'OFF' || 'ON' }}
+  # CUDA renders in the Rocky Linux 9 and UCRT64 jobs (OFXMISC_GPU_CUDA), as in the releases; on master,
+  # these jobs also make Natron's testing bundles. The clang that compiles the kernels is the
+  # distribution's, unpinned: if an update of it breaks these jobs, one of which is required, set this to
+  # OFF until it is fixed.
+  GPU_CUDA: 'ON'
 
   # ccache (see the header): the size limit of each job's cache (compressed, as ccache 4 does by
   # default). Each push to master saves a new set of the three (their keys have the commit), so the

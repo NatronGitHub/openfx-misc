@@ -222,7 +222,9 @@ CImg.ofx, and, in LICENSES/<bundle>/, those of the libraries linked statically
 into a bundle or bundled with it (e.g. Mesa and LLVM in the OSMesa Shadertoy),
 which are also in <bundle>.ofx.bundle/Contents/Resources/licenses/.
 Misc.ofx and CImg.ofx decompress their GPU kernels with puff, from zlib
-(Copyright (C) 2002-2013 Mark Adler, zlib license).
+(Copyright (C) 2002-2013 Mark Adler, zlib license). Their CUDA kernels (Linux
+and Windows x64) contain math functions of LLVM libc (Apache License 2.0 with
+LLVM Exceptions).
 Misc.ofx also contains code first published under other licences, compatible
 with the GPL and distributed under the GPL as part of Misc.ofx (see the
 sources): Misc/randomGenerator.cpp (the MT19937 generator of Makoto Matsumoto
