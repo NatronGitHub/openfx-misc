@@ -279,6 +279,11 @@ private:
     bool _valid = true;
 };
 
+// Leaves a search that the caller stops
+struct Aborted
+{
+};
+
 // The coefficients are handled as their offsets from the defaults in units of their scale: 0 is the default, and the
 // pull towards it is the same for all.
 class Solver
@@ -293,11 +298,13 @@ public:
     Solver(const Problem& problem,
            std::vector<Polyline> lines,
            double freedom,
-           FoldCheck check)
+           FoldCheck check,
+           const std::function<bool()>& aborted)
         : _problem(problem)
         , _lines( std::move(lines) )
         , _freedom(freedom)
         , _check(check)
+        , _aborted(aborted)
     {
     }
 
@@ -334,6 +341,9 @@ public:
                   const Evaluation* reference,
                   Evaluation* e) const
     {
+        if ( _aborted && _aborted() ) {
+            throw Aborted();
+        }
         const std::unique_ptr<DistortionModel> model = _problem.model( values(q) );
 
         e->residuals.clear();
@@ -493,6 +503,7 @@ private:
     std::vector<Polyline> _lines;
     double _freedom; // of the residuals: the measurements less the coefficients
     FoldCheck _check;
+    const std::function<bool()>& _aborted;
 };
 
 // A search through folds may end at one, when the lines hardly tell the corners of the image. From the coefficients *p
@@ -608,9 +619,11 @@ lineErrors(const OFX::DistortionModel& model,
     return errors;
 }
 
-Solution
-solve(const Problem& problem,
-      const std::vector<Polyline>& lines)
+static Solution
+solveOrThrow(const Problem& problem,
+             const std::vector<Polyline>& lines,
+             Search search,
+             const std::function<bool()>& aborted)
 {
     Solution solution;
     const std::vector<Coefficient>& coefficients = problem.coefficients;
@@ -630,7 +643,7 @@ solve(const Problem& problem,
         }
     }
     const double freedom = static_cast<double>( (std::max)(measurements, n + 1) - n );
-    const Solver solver(problem, used, freedom, Solver::FoldCheck::eFormat);
+    const Solver solver(problem, used, freedom, Solver::FoldCheck::eFormat, aborted);
 
     // until there is a solution: the errors with the current values show which line is wrong
     solution.status = Status::eNoSolution;
@@ -661,7 +674,7 @@ solve(const Problem& problem,
 
     // The cost may have several minima, so several searches run, and the best solution is kept. A fold in a corner, far
     // from the lines, may also stand between the start and the solution: some searches go through it.
-    const Solver linesOnly(problem, used, freedom, Solver::FoldCheck::eLines);
+    const Solver linesOnly(problem, used, freedom, Solver::FoldCheck::eLines, aborted);
     struct Candidate
     {
         std::vector<double> q;
@@ -696,15 +709,19 @@ solve(const Problem& problem,
         }
     }
     // from the defaults: in stages, then with all the coefficients at once, through folds
-    const struct
+    struct FromDefaults
     {
-        const Solver& solver;
+        const Solver* solver;
         int firstStage;
-    } searches[] = { {solver, 0}, {linesOnly, lastStage} };
-    for (const auto& search : searches) {
+    };
+    std::vector<FromDefaults> searches;
+    if ( candidates.empty() || (search == Search::eBest) ) {
+        searches = { {&solver, 0}, {&linesOnly, lastStage} };
+    }
+    for (const FromDefaults& from : searches) {
         std::vector<double> p = defaults;
         Solver::Evaluation at = atDefaults;
-        for (int stage = search.firstStage; stage <= lastStage; ++stage) {
+        for (int stage = from.firstStage; stage <= lastStage; ++stage) {
             std::vector<std::size_t> active;
             for (std::size_t c : all) {
                 if (coefficients[c].stage <= stage) {
@@ -713,7 +730,7 @@ solve(const Problem& problem,
             }
             const std::vector<double> before = p;
             const Solver::Evaluation evaluationBefore = at;
-            const Solver::End end = search.solver.minimize(active, kMaxNoise, &p, &at);
+            const Solver::End end = from.solver->minimize(active, kMaxNoise, &p, &at);
             if ( (end == Solver::End::eFold) && (stage < lastStage) ) {
                 // these coefficients made up for the missing ones: the next stage would not leave the fold
                 p = before;
@@ -771,6 +788,22 @@ solve(const Problem& problem,
     }
 
     return solution;
+}
+
+Solution
+solve(const Problem& problem,
+      const std::vector<Polyline>& lines,
+      Search search,
+      const std::function<bool()>& aborted)
+{
+    try {
+        return solveOrThrow(problem, lines, search, aborted);
+    } catch (const Aborted&) {
+        Solution solution;
+        solution.status = Status::eAborted;
+
+        return solution;
+    }
 }
 
 bool

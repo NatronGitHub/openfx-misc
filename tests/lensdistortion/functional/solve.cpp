@@ -428,6 +428,21 @@ private:
     double _strength; // 1 with the coefficient that makes the lines straight
 };
 
+// It stops as soon as it is asked to
+void
+testAborted()
+{
+    const std::vector<Polyline> lines = linesOf(firstLines(8), kTruth);
+    int count = 0;
+    const Solution whole = solve(problemFrom(kZero), lines, Search::eBest, [&count] { ++count; return false; });
+    check(whole.status == Status::eSolved && count > 50, "never aborted: solved");
+    for (int stop : {1, 2, 20, count}) {
+        int calls = 0;
+        const Solution s = solve(problemFrom(kZero), lines, Search::eBest, [&] { return ++calls == stop; });
+        check(s.status == Status::eAborted && calls == stop && s.values.empty(), "aborted at the value " + std::to_string(stop));
+    }
+}
+
 // A solution must not fold the image, even between the positions where the searches look for folds
 void
 testNarrowFold()
@@ -503,6 +518,7 @@ main(int argc,
     testOutliers();
     testStart();
     testNoSolution();
+    testAborted();
     testNarrowFold();
     testTwoSolutions();
     testLineErrors();

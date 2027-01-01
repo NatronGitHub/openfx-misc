@@ -50,6 +50,9 @@ constexpr int kMaxRounds = 20; // in a stage
 constexpr std::size_t kCornerPoints = 5; // dropped at both ends of a segment, which smoothing bends at a corner
 constexpr std::size_t kGroupPoints = 20; // the points of a segment are averaged by groups, which are solved much faster
 constexpr std::size_t kMinGroups = 3;
+// The longest segments say the most, and these two bound the time of a round on busy images and on many of them
+constexpr std::size_t kMaxSolved = 200; // segments in a round
+constexpr std::size_t kMaxSolvedPoints = 4000; // about
 constexpr std::size_t kMaxPart = 1000; // points that are cut at once
 constexpr std::size_t kMaxLines = 100;
 constexpr std::size_t kMaxLinePoints = 20;
@@ -323,17 +326,15 @@ class Finder
 public:
     Finder(const Problem& problem,
            const std::vector<std::vector<EdgeDetector::Curve>>& edges,
-           const std::function<bool()>& aborted)
+           const std::function<bool(double)>& aborted)
         : _problem(problem)
         , _aborted(aborted)
+        , _roundsBefore(0)
+        , _rounds(0)
+        , _firstTolerance( kFirstTolerance * scaleOf(problem.format) )
+        , _minLength( kMinLength * scaleOf(problem.format) )
+        , _chains( longChains(edges, _minLength) )
     {
-        const double scale = scaleOf(problem.format);
-        _minLength = kMinLength * scale;
-        _result.tolerance = kFirstTolerance * scale;
-        for (const LensSolve::Coefficient& c : problem.coefficients) {
-            _result.values.push_back(c.start);
-        }
-        _chains = longChains(edges, _minLength);
     }
 
     Result run()
@@ -342,28 +343,102 @@ public:
         for (const LensSolve::Coefficient& c : _problem.coefficients) {
             lastStage = (std::max)(lastStage, c.stage);
         }
-        _result.status = Status::eFound;
-        for (int stage = 0; stage <= lastStage && _result.status == Status::eFound; ++stage) {
-            _result.status = runStage(stage);
-            if ( (_result.status == Status::eNoSolution) && (stage < lastStage) ) {
-                _result.status = Status::eFound; // the next coefficients may be what is missing
+        _rounds = (lastStage + 1) * kMaxRounds;
+        if ( !chooseStarts() ) {
+            _result.status = Status::eAborted;
+
+            return std::move(_result);
+        }
+        for (const std::vector<double>& start : _starts) {
+            _result.values = start;
+            _result.tolerance = _firstTolerance;
+            _result.rounds.clear();
+            _result.status = Status::eFound;
+            for (int stage = 0; stage <= lastStage && _result.status == Status::eFound; ++stage) {
+                _result.status = runStage(stage);
+                if ( (_result.status == Status::eNoSolution) && (stage < lastStage) ) {
+                    _result.status = Status::eFound; // the next coefficients may be what is missing
+                }
             }
+            if ( (_result.status == Status::eFound) || (_result.status == Status::eAborted) ) {
+                break;
+            }
+            _roundsBefore += _rounds;
         }
         // once more, with the last coefficients and the last tolerance
-        if ( (_result.status == Status::eFound) && !cut() ) {
+        if ( (_result.status == Status::eFound) && !cut(_rounds) ) {
             _result.status = Status::eAborted;
         }
         if (_result.status == Status::eFound) {
-            keepLongest();
+            keepLongest(kMaxLines);
+            for (const Chain& s : _segments) {
+                _result.lines.push_back({s.image, averaged( s.points, (std::min)(s.points.size(), kMaxLinePoints) )});
+            }
         }
 
         return std::move(_result);
     }
 
 private:
+    // The current coefficients and the defaults, first those that leave the edges in the longer segments: coefficients
+    // that are far off break them all, and short segments look straight with any coefficients. false if aborted
+    bool chooseStarts()
+    {
+        std::vector<double> current, defaults;
+        for (const LensSolve::Coefficient& c : _problem.coefficients) {
+            current.push_back(c.start);
+            defaults.push_back(c.defaultValue);
+        }
+        _starts = {current};
+        if (current == defaults) {
+            return true;
+        }
+        _starts.push_back(defaults);
+        _result.tolerance = _firstTolerance;
+        std::vector<double> lengths;
+        for (const std::vector<double>& start : _starts) {
+            _result.values = start;
+            if ( !cut(0) ) {
+                return false;
+            }
+            lengths.push_back( wholeness() );
+            ++_roundsBefore;
+        }
+        if (lengths[1] > lengths[0]) {
+            std::swap(_starts[0], _starts[1]);
+        }
+
+        return true;
+    }
+
+    // The sum of the squares of the numbers of points of the segments: larger for the same points in fewer segments
+    double wholeness() const
+    {
+        double sum = 0.;
+        for (const Chain& s : _segments) {
+            const double points = static_cast<double>( s.points.size() );
+            sum += points * points;
+        }
+
+        return sum;
+    }
+
+    // after this number of rounds from the current start
+    bool isAborted(double roundsDone) const
+    {
+        const double starts = static_cast<double>( _starts.size() );
+        const double comparisons = (_starts.size() > 1) ? starts : 0.;
+
+        return _aborted( (_roundsBefore + roundsDone) / (comparisons + starts * _rounds + 1.) );
+    }
+
     const Problem& _problem;
-    const std::function<bool()>& _aborted;
+    const std::function<bool(double)>& _aborted;
+    int _roundsBefore; // the current start, with the cuts that compare the starts
+    int _rounds; // at most, in all the stages
+    double _firstTolerance;
     double _minLength;
+    std::vector<std::vector<double>> _starts; // the values to start from: the second ones if the first ones fail
     std::vector<Chain> _chains;
     std::vector<Chain> _segments;
     Result _result;
@@ -379,14 +454,27 @@ private:
         }
         double lastError = -1.;
         for (int round = 0; round < kMaxRounds; ++round) {
-            if ( !cut() ) {
+            if ( !cut(stage * kMaxRounds + round) ) {
                 return Status::eAborted;
             }
+            keepLongest(kMaxSolved);
+            std::size_t points = 0;
+            for (const Chain& s : _segments) {
+                points += s.points.size();
+            }
+            const std::size_t group = (std::max)(kGroupPoints, points / kMaxSolvedPoints);
             std::vector<Polyline> lines;
             for (const Chain& s : _segments) {
-                lines.push_back( averaged( s.points, (std::max)(s.points.size() / kGroupPoints, kMinGroups) ) );
+                lines.push_back( averaged( s.points, (std::max)(s.points.size() / group, kMinGroups) ) );
             }
-            const LensSolve::Solution solution = solve(activeProblem(_problem, active, _result.values), lines);
+            // the next rounds only refine the values of the first one
+            const LensSolve::Search search = (round == 0) ? LensSolve::Search::eBest : LensSolve::Search::eStart;
+            const double done = stage * kMaxRounds + round + 1.;
+            const LensSolve::Solution solution = solve( activeProblem(_problem, active, _result.values), lines, search,
+                                                        [&] { return isAborted(done); } );
+            if (solution.status == LensSolve::Status::eAborted) {
+                return Status::eAborted;
+            }
             if (solution.status != LensSolve::Status::eSolved) {
                 return (solution.status == LensSolve::Status::eNotEnough) ? Status::eNotEnough : Status::eNoSolution;
             }
@@ -397,26 +485,31 @@ private:
             _result.rounds.push_back({stage, _result.tolerance, _segments.size(), d.rms, _result.values});
             // before the correction, the tolerance allows for the bend of the lines; after it, only for the noise
             const double forNoise = kNoiseFactor * kDeviationOfMedian * d.median;
-            _result.tolerance = (std::min)( _result.tolerance, (std::max)(kMinTolerance, forNoise) );
-            if (std::fabs(d.rms - lastError) <= kSettled * lastError) {
+            const double tolerance = (std::min)( _result.tolerance, (std::max)(kMinTolerance, forNoise) );
+            // an error that rises while the tolerance stays doesn't settle: other segments just become the longest ones
+            const bool isSettled = std::fabs(d.rms - lastError) <= kSettled * lastError;
+            const bool isRising = lastError > 0. && d.rms > lastError && tolerance >= _result.tolerance;
+            _result.tolerance = tolerance;
+            lastError = d.rms;
+            if (isSettled || isRising) {
                 break;
             }
-            lastError = d.rms;
         }
 
         return Status::eFound;
     }
 
-    // Cuts the edges with the current coefficients and tolerance. false if aborted
-    bool cut()
+    // Cuts the edges with the values and the tolerance of the result, after this number of rounds. false if aborted
+    bool cut(int roundsDone)
     {
         const std::unique_ptr<DistortionModel> model = _problem.model(_result.values);
         _segments.clear();
-        for (const Chain& chain : _chains) {
-            if ( _aborted() ) {
+        for (std::size_t i = 0; i < _chains.size(); ++i) {
+            const double done = roundsDone + static_cast<double>(i) / static_cast<double>( _chains.size() );
+            if ( isAborted(done) ) {
                 return false;
             }
-            for (Chain& s : segmentsOf(chain, *model, _result.tolerance, _minLength)) {
+            for (Chain& s : segmentsOf(_chains[i], *model, _result.tolerance, _minLength)) {
                 _segments.push_back( std::move(s) );
             }
         }
@@ -424,16 +517,14 @@ private:
         return true;
     }
 
-    void keepLongest()
+    // Keeps the longest segments, the longest first
+    void keepLongest(std::size_t count)
     {
         const auto length = [](const Chain& c) { return distanceBetween( c.points.front(), c.points.back() ); };
         std::stable_sort(_segments.begin(), _segments.end(), [&](const Chain& a, const Chain& b) {
             return length(a) > length(b);
         });
-        _segments.resize( (std::min)(_segments.size(), kMaxLines) );
-        for (const Chain& s : _segments) {
-            _result.lines.push_back({s.image, averaged( s.points, (std::min)(s.points.size(), kMaxLinePoints) )});
-        }
+        _segments.resize( (std::min)(_segments.size(), count) );
     }
 };
 } // namespace
@@ -484,7 +575,7 @@ keepLongEdges(const OfxRectD& format,
 Result
 find(const Problem& problem,
      const std::vector<std::vector<EdgeDetector::Curve>>& edges,
-     const std::function<bool()>& aborted)
+     const std::function<bool(double)>& aborted)
 {
     return Finder(problem, edges, aborted).run();
 }

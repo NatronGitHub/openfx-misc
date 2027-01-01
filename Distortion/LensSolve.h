@@ -60,6 +60,7 @@ enum class Status
     eSolved,
     eNotEnough, // too few lines of 3 points or more, or too few points for the coefficients
     eNoSolution, // no correction without a fold
+    eAborted,
 };
 
 struct Solution
@@ -79,7 +80,17 @@ struct Solution
 // The number of points to add before solve() can run, 0 if it can. Lines are missing if fewer than 2 have 3 points
 int missingPoints(std::size_t coefficients, const std::vector<Polyline>& lines);
 
-Solution solve(const Problem& problem, const std::vector<Polyline>& lines);
+enum class Search
+{
+    eBest, // from the start values and from the defaults, and the best solution is kept
+    eStart, // from the start values, and from the defaults only if that fails: faster, near a solution
+};
+
+// aborted, if given, is called for each value of the coefficients that is tried, and stops everything when it gives true
+Solution solve(const Problem& problem,
+               const std::vector<Polyline>& lines,
+               Search search = Search::eBest,
+               const std::function<bool()>& aborted = {});
 
 // The RMS distance of each line to its straight line with a given model, in pixels of the original image; -1 if it
 // isn't used (fewer than 3 points), and infinity if the model folds the image at one of its points

@@ -54,7 +54,7 @@ struct Round
 {
     int stage; // the coefficients solved are those whose stage is at most this
     double tolerance; // that the edges were cut with, in pixels
-    std::size_t segments;
+    std::size_t segments; // the longest ones, at most 200
     double error; // RMS over all the points of the segments after solving, in pixels
     std::vector<double> values; // of all the coefficients, after solving
 };
@@ -78,11 +78,13 @@ std::vector<EdgeDetector::Curve> findEdges(const ImageView& image, double sensit
 // about maxPoints points
 void keepLongEdges(const OfxRectD& format, std::size_t maxPoints, std::vector<EdgeDetector::Curve>* edges);
 
-// edges: those of each image, in the pixels of problem.format. Starts from the coefficients of problem, and gives the
-// same result for the same input. aborted is called for each edge at each round, and stops everything when true
+// edges: those of each image, in the pixels of problem.format. Starts from the coefficients of problem, then from the
+// defaults if that finds nothing, and gives the same result for the same input. aborted is called for each edge and each
+// step of the solver, with the part of the rounds that is done, from 0 to 1 (they often end much earlier), and stops
+// everything when it gives true
 Result find(const LensSolve::Problem& problem,
             const std::vector<std::vector<EdgeDetector::Curve>>& edges,
-            const std::function<bool()>& aborted);
+            const std::function<bool(double done)>& aborted);
 } // namespace LensFindLines
 
 #endif // openfx_misc_Distortion_LensFindLines_h

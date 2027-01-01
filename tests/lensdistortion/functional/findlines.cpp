@@ -97,7 +97,7 @@ Result
 findFrom(const Edges& edges,
          const Values& start = kZero)
 {
-    return LensFindLines::find(problemFrom(start), edges, [] { return false; });
+    return LensFindLines::find(problemFrom(start), edges, [](double) { return false; });
 }
 
 // The map error of the solution of the lines found, as the plug-in solves them
@@ -215,6 +215,15 @@ testEdges()
             // the shortest edges are 960 pixels long, a little less once distorted
             check(l.points.size() == 20 && lengthOf(l) > 800., id + ": 20 points over the whole edge");
         }
+        // K1 alone, then with K2, then with the center
+        int stage = 0;
+        for (const LensFindLines::Round& round : r.rounds) {
+            check(round.stage == stage || round.stage == stage + 1, id + ": one stage after the other");
+            stage = round.stage;
+            check( (stage >= 1 || round.values[1] == 0.) && ( stage >= 2 || (round.values[2] == 0. && round.values[3] == 0.) ),
+                   id + ": the coefficients of a stage" );
+        }
+        check(stage == 2, id + ": all the stages");
         double tolerance = r.rounds.front().tolerance;
         check(std::fabs(tolerance - 1.2) < 1e-9, id + ": the first tolerance");
         for (const LensFindLines::Round& round : r.rounds) {
@@ -261,6 +270,39 @@ testStart()
         const Result r = findFrom(edges, start);
         check(r.status == Status::eFound && r.lines.size() == straight && solvedMapError(r) < 0.05,
               "start from other coefficients");
+    }
+    // coefficients that break all the edges: the defaults find the lines
+    for (const Values& start : {Values{1., -1., 0., 0.}, Values{-1., 1., 0.3, 0.}}) {
+        const Result r = findFrom(edges, start);
+        printRounds("far start", r);
+        check(r.status == Status::eFound && r.lines.size() == straight && solvedMapError(r) < 0.05,
+              "start from coefficients that are far off");
+    }
+}
+
+// The tolerance is in pixels of the original image: wavy edges within it stay whole when the correction scales the image
+// by 2 or by 1/2 along x
+void
+testUnits()
+{
+    for (const double scale : {0.5, 2.}) {
+        Values all;
+        for (const LensModels::Parameter& p : LensModels::parameters(LensModels::Model::eAnamorphic)) {
+            all.push_back( (std::strcmp(p.name, "anamorphicScale") == 0 && p.dimension == 0) ? scale : p.defaultValue );
+        }
+        Edges edges(1);
+        for (int i = 0; i < 12; ++i) {
+            Curve curve;
+            for (int k = 0; k <= 900; ++k) {
+                const double along = 90. + k;
+                const double across = 90. + 75. * i + 0.8 * std::sin(2. * OFXS_PI * k / 225.);
+                curve.points.push_back( (i % 2) ? EdgeDetector::Point{across + 500., along} : EdgeDetector::Point{along + 400., across} );
+            }
+            edges[0].push_back(curve);
+        }
+        const Result r = LensFindLines::find(LensModels::problem(LensModels::Model::eAnamorphic, kFormat, 1., all, true), edges,
+                                             [](double) { return false; });
+        check(!r.rounds.empty() && r.rounds.front().segments == 12, "a scale of " + std::to_string(scale) + ": the edges are whole");
     }
 }
 
@@ -699,6 +741,10 @@ testLimits()
     }
     const Result sides = findFrom({{square}});
     check(sides.status == Status::eFound && sides.lines.size() == 4, "a closed edge: 4 sides");
+    // smoothing rounds the corners: 5 points are left out there, and the first point is the mean of a 20th of the rest
+    for (const LensFindLines::Line& l : sides.lines) {
+        check(std::fabs(lengthOf(l) - (590. - 590. / 20.)) < 1.5, "a closed edge: nothing of the corners: " + std::to_string( lengthOf(l) ));
+    }
 
     // more lines than can be kept: the longest ones stay
     const std::unique_ptr<DistortionModel> lens = newLens(kZero);
@@ -723,8 +769,24 @@ testLimits()
 
     // stops as soon as it is asked to
     int calls = 0;
-    const Result aborted = LensFindLines::find(problemFrom(kZero), edges, [&] { return ++calls == 200; });
+    const Result aborted = LensFindLines::find(problemFrom(kZero), edges, [&](double done) {
+        check(done >= 0. && done < 1., "the progress");
+
+        return ++calls == 200;
+    });
     check(aborted.status == Status::eAborted && calls == 200 && aborted.lines.empty(), "aborted");
+    edges[0].resize(5);
+    calls = 0;
+    check(LensFindLines::find(problemFrom(kZero), edges, [&](double) { return ++calls == 20; }).status == Status::eAborted && calls == 20,
+          "aborted in the solver");
+    // both starts give nothing here, and the progress still only grows
+    double last = -1.;
+    check(LensFindLines::find(problemFrom({1., -1., 0., 0.}), {{straightEdge(kLines12[0], *lens, 0., &noise)}}, [&](double done) {
+        check(done >= last && done < 1., "the progress from two starts");
+        last = done;
+
+        return false;
+    }).status == Status::eNotEnough && last > 0.4, "one line: not enough, from both starts");
 }
 } // namespace
 
@@ -735,6 +797,7 @@ main(int argc,
     gPrint = (argc > 1) && (std::strcmp(argv[1], "--print") == 0);
     testEdges();
     testStart();
+    testUnits();
     testImages();
     testScene();
     testBars();
