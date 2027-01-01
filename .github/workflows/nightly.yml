@@ -557,11 +557,12 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Install Ubuntu system packages
+        # libegl-dev: EGL/egl.h, for SupportExt's OGL_RENDER (Shadertoy);
         # libexpat1-dev: openfx's HostSupport (hostDemo, debug) uses the system expat; python3-numpy:
         # MatchGrade's Pitie check (ctest functional_matchgrade_idt_*)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build python3-numpy ${{ matrix.packages }}
+          sudo apt-get install -y libglu1-mesa-dev libgl-dev libegl-dev libexpat1-dev cmake ninja-build python3-numpy ${{ matrix.packages }}
       - name: Build
         id: build
         # The bundles are installed in install-<config>/OFX/Plugins. MATCHGRADE_REQUIRE_NUMPY: the

@@ -35,6 +35,10 @@
 #include "ofxsMultiThread.h"
 #include <mutex>
 
+namespace OFX {
+class OGLContext; // ofxsOGLRender.h
+}
+
 #define SHADERTOY_NBINPUTS 4 // number of input channels (the standard shadertoy has 4 inputs)
 #define SHADERTOY_NBUNIFORMS 20 // number of additional uniforms (if more than 7, Nuke 7's parameter page goes blank when unfolding the Extra Parameters group)
 #define SHADERTOY_NBUNIFORMS_NUKE7 7
@@ -415,10 +419,9 @@ private:
     void exitOpenGL();
     void exitMesa();
     void renderGL(const OFX::RenderArguments &args);
-    static bool openGLContextIsCurrent(); // (OpenGL-only) true if the calling thread has a current OpenGL context
+    // the context of a Shader Language in the current one, or null and the reason in error
+    static std::unique_ptr<OFX::OGLContext> createOpenGLContext(ShaderLanguageEnum language, std::string& error);
     void renderMesa(const OFX::RenderArguments &args);
-    void* contextAttachedMesa(bool createContextData);
-    void contextDetachedMesa(void* contextData);
 
     // override the rod call
     virtual bool getRegionOfDefinition(const OFX::RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
@@ -505,23 +508,24 @@ private:
     struct OpenGLContextData
     {
         OpenGLContextData()
-            : haveAniso(false)
-            , maxAnisoMax(1.)
+            : maxAnisoMax(0.f)
             , imageShader(NULL)
             , imageShaderID(0)
             , imageShaderUniformsID(0)
         {
         }
 
-        bool haveAniso;
-        float maxAnisoMax;
+        float maxAnisoMax; // 0 if there is no anisotropic filter
         void *imageShader; //shader information
         unsigned int imageShaderID; // the shader ID compiled for this context
         unsigned int imageShaderUniformsID; // the ID for custom uniform locations
     };
 
     OpenGLContextData _openGLContextData; // (OpenGL-only) - the single openGL context, in case the host does not support kNatronOfxImageEffectPropOpenGLContextData
-    bool _openGLContextAttached; // (OpenGL-only) - set to true when the contextAttached function is executed - used for checking non-conformant hosts such as Sony Catalyst
+    // Guards _openGLContextData and its programs (CP.2). "Any instance of a plugin can have multiple renders running
+    // simultaneously" (eRenderFullySafe). An instance is attached to one OpenGL context at a time (ofxGPURender.h), but the
+    // off-screen renders of DaVinci Resolve are CPU renders, which may run in several threads, each with its own context.
+    std::mutex _openGLContextDataMutex;
     std::mutex _rendererInfoMutex;
     std::string _rendererInfo;
     int _rendererInfoPath; // which render path filled _rendererInfo, see render()

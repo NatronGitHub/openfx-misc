@@ -380,21 +380,9 @@ if(BUILD_SHADERTOY)
       SOURCES ${_shadertoy_sources}
       RESOURCES Shadertoy/net.sf.openfx.Shadertoy.png Shadertoy/net.sf.openfx.Shadertoy.svg
                 Shadertoy/presets) # with its contents
-  supportext_add_sources(Shadertoy COMPONENTS THREADS)
-  target_link_libraries(Shadertoy PRIVATE OpenGL::GL ${CMAKE_DL_LIBS}) # dl: eglGetCurrentContext lookup
-  if(APPLE)
-    # the images that WebGL 2 shaders share with the host's OpenGL context
-    target_link_libraries(Shadertoy PRIVATE "-framework IOSurface" "-framework CoreFoundation")
-  endif()
-  # MSVC: GL/glext.h. With USE_OSMESA, ShadertoyRenderMesa.cpp uses Mesa's GL/gl.h and glext.h
-  # instead (below), so this bundled (2017) glext.h only goes to the other sources.
-  if(MSVC AND USE_OSMESA)
-    set(_shadertoy_gl_sources ${_shadertoy_sources})
-    list(FILTER _shadertoy_gl_sources EXCLUDE REGEX "/ShadertoyRenderMesa\\.cpp$")
-    set_property(SOURCE ${_shadertoy_gl_sources} APPEND PROPERTY INCLUDE_DIRECTORIES ${OFXMISC_GLEXT_INCLUDE_DIR})
-  else()
-    target_include_directories(Shadertoy PRIVATE ${OFXMISC_GLEXT_INCLUDE_DIR})
-  endif()
+  # OGL_RENDER: the contexts of the OpenGL renders, and glad
+  supportext_add_sources(Shadertoy COMPONENTS THREADS OGL_RENDER)
+  target_link_libraries(Shadertoy PRIVATE OpenGL::GL)
   if(USE_OSMESA)
     # -DHAVE_OSMESA, OSMesa's headers for ShadertoyRenderMesa.cpp
     # only, and -L$(OSMESA_PATH)/lib -lMangledOSMesa32 -lz `llvm-config ...`.

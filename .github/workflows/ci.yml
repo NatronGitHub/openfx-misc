@@ -499,6 +499,7 @@ jobs:
         # with a stub hostDemo: a render that hung after its report is run once more, with a warning
         run: .github/tools/tests/regression/render-shadertoy-osmesa-test.sh
       - name: Install Ubuntu system packages
+        # libegl-dev: EGL/egl.h, for SupportExt's OGL_RENDER (Shadertoy);
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
         # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_idt_*);
@@ -509,7 +510,7 @@ jobs:
         # python3-dev: openfx's ofxh Python module (OFX_PYTHON_BINDINGS), for test_sampler.py
         run: |
           sudo apt-get update
-          sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
+          sudo apt-get install -y libglu1-mesa-dev libgl-dev libegl-dev libexpat1-dev cmake ninja-build \
               libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy libopencolorio-dev python3-pytest \
               ocl-icd-libopencl1 pocl-opencl-icd python3-dev
       - name: Install nanobind (the ofxh module's bindings)

@@ -61,6 +61,7 @@
 #include "ofxsCoords.h"
 #include "ofxsFormatResolution.h"
 #include "ofxsTime.h"
+#include "ofxsOGLRender.h"
 
 using namespace OFX;
 
@@ -1203,7 +1204,6 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _imageShaderParams()
     , _imageShaderCompiled(false)
     , _openGLContextData()
-    , _openGLContextAttached(false)
     , _rendererInfoPath(0)
     , _presets(gPresetsDefault)
 {
@@ -1396,14 +1396,14 @@ ShadertoyPlugin::render(const RenderArguments &args)
         // framebuffer and reads back the rendered image using glReadPixels.
         // The Fusion page renders from its own threads without a current context, and GL
         // calls then crash Resolve (issue #69): use OSMesa there, if available.
-        // A current context does not guarantee that Shadertoy can use it (e.g. a core-profile
-        // context on a Fusion worker thread would fail), this only avoids the crash.
-        openGLRender = openGLContextIsCurrent();
+        // The same if the current context can't run this Shader Language.
+        std::string error;
+        openGLRender = (createOpenGLContext( (ShaderLanguageEnum)_shaderLanguage->getValue(), error ) != nullptr);
 #ifndef HAVE_OSMESA
         // Defensive: without OSMesa, describe() refuses the plugin on hosts that don't advertise
         // OpenGL render support, so this only matters if a Resolve version advertises it.
         if (!openGLRender) {
-            setPersistentMessage(Message::eMessageError, "", "No OpenGL context is available for rendering (e.g. on the DaVinci Resolve Fusion page). "
+            setPersistentMessage(Message::eMessageError, "", "No OpenGL context is available for rendering (e.g. on the DaVinci Resolve Fusion page): " + error + ". "
                                  "Use a Shadertoy plugin built with OSMesa CPU rendering.");
         }
 #endif
