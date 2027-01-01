@@ -504,13 +504,6 @@ CImgErodeDilatePluginFactory<dilate, majorVersion>::describe(OFX::ImageEffectDes
     desc.setRenderThreadSafety(kRenderThreadSafety);
     // version 3 and later render on the GPU (renderGPU()); the older ones declare no API
     OFX::ofxsGPUDescribe( desc, CImgErodeDilatePlugin<dilate>::gpuApis(majorVersion) );
-
-#ifdef OFX_EXTENSIONS_NATRON
-    if (!dilate) {
-        // historically, only Erode sets the channel selector
-        desc.setChannelSelector(OFX::ePixelComponentRGBA); // Enable alpha by default, so it works OK on masks
-    }
-#endif
 }
 
 template <bool dilate, unsigned int majorVersion>
