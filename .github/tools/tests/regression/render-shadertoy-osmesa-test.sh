@@ -18,6 +18,7 @@ script=$(cd "$(dirname "$0")/../.." && pwd)/render-shadertoy-osmesa.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/render-shadertoy-osmesa-test.XXXXXX")
 trap 'chmod -R u+w "$work" 2> /dev/null; rm -rf "$work"' EXIT
 mkdir "$work/tmp"
+export RENDERTEST=true # (the stub hostDemo can't run rendertest.sh's renders)
 presets=$work/plugins/Shadertoy.ofx.bundle/Contents/Resources/presets/default
 mkdir -p "$presets"
 echo '"Blur/Test" "test.frag.glsl"' > "$presets/Shadertoy.txt"

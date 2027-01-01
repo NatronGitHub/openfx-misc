@@ -64,6 +64,12 @@ public:
 
 #endif
 
+    enum ShaderLanguageEnum
+    {
+        eShaderLanguageWebGL1 = 0, // GLSL ES 1.00, compiled as GLSL 1.20
+        eShaderLanguageWebGL2, // GLSL ES 3.00, compiled as GLSL 3.30
+    };
+
     enum UniformTypeEnum
     {
         eUniformTypeNone,
@@ -432,6 +438,7 @@ private:
     void updateExtra();
     void updateClips();
     void resetParamsValues();
+    bool loadImageShader(const std::string& fileName, bool isPreset);
     static double ftod(float f);
 
     // do not need to delete these, the ImageEffect is managing them for us
@@ -450,6 +457,7 @@ private:
     OFX::StringParam *_imageShaderPresetDir;
     OFX::ChoiceParam *_imageShaderPreset;
     OFX::StringParam *_imageShaderPresetString;
+    OFX::ChoiceParam *_shaderLanguage;
     OFX::StringParam *_imageShaderSource;
     OFX::PushButtonParam *_imageShaderCompile;
     OFX::IntParam *_imageShaderTriggerRender;
@@ -516,7 +524,7 @@ private:
     bool _openGLContextAttached; // (OpenGL-only) - set to true when the contextAttached function is executed - used for checking non-conformant hosts such as Sony Catalyst
     std::mutex _rendererInfoMutex;
     std::string _rendererInfo;
-    bool _rendererInfoIsMesa; // which render path filled _rendererInfo
+    int _rendererInfoPath; // which render path filled _rendererInfo, see render()
 
     std::vector<Preset> _presets;
     
@@ -533,6 +541,13 @@ private:
 void getChannelInfo(const char* fragmentShader, unsigned channel, std::string& label, std::string& hint, ShadertoyPlugin::FilterEnum& filter, ShadertoyPlugin::WrapEnum& wrap);
 
 void getBboxInfo(const char* fragmentShader, ShadertoyPlugin::BBoxEnum& bbox);
+
+// The language that a "// Language: WebGL 2" comment of the source asks for. Returns false if there is none.
+bool getLanguageInfo(const char* fragmentShader, ShadertoyPlugin::ShaderLanguageEnum& language);
+
+// For a source that does not compile in this language: "X needs Shader Language WebGL 2" (or 1), where X is something
+// of the source that only the other language has, if possible one that the compiler's log names; else an empty string.
+std::string getLanguageHint(const std::string& source, const std::string& log, ShadertoyPlugin::ShaderLanguageEnum language);
 
 void getExtraParameterInfo(const char* fragmentShader, ShadertoyPlugin::ExtraParameter &p);
 

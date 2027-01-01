@@ -21,7 +21,7 @@
  * OFX Shadertoy plugin.
  *
  * References:
- * https://www.shadertoy.com (v0.8.8 https://www.shadertoy.com/about)
+ * https://www.shadertoy.com (v0.8.8 for WebGL 1, v0.9.1 and later for WebGL 2, https://www.shadertoy.com/about)
  * http://www.iquilezles.org/apps/shadertoy/index2.html (original Shader Toy v0.4)
  * https://shadertoyunofficial.wordpress.com/2016/07/22/compatibility-issues-in-shadertoy-webglsl/#webgl2
  *
@@ -77,14 +77,35 @@ namespace Shadertoy {
 #define kPluginDescription \
     "Apply a Shadertoy fragment shader. See http://www.shadertoy.com\n" \
     "\n" \
-    "This plugin implements Shadertoy 0.8.8, but multipass shaders and sound are not supported. Some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.\n" \
+    "This plugin runs the image shaders of Shadertoy https://www.shadertoy.com. Multipass shaders and sound are not supported, but some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.\n" \
     "\n" \
-    "Shadertoy 0.8.8 uses WebGL 1.0 (a.k.a. GLSL ES 1.0 from GLES 2.0), based on GLSL 1.20.\n" \
+    "The \"Shader Language\" parameter, in the \"Image Shader\" group, gives the language of the shader source:\n" \
     "\n" \
-    "Note that the more recent Shadertoy 0.9.1 uses WebGL 2.0 (a.k.a. GLSL ES 3.0 from GLES 3.0), based on GLSL 3.3.\n" \
+    "* WebGL 2: the language of the shaders of shadertoy.com since Shadertoy 0.9.1, GLSL ES 3.0 https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf. It is compiled as GLSL 3.30, and needs OpenGL 3.3 or later for a GPU render (always available on macOS).\n" \
+    "* WebGL 1 (the default): the language of the shaders of shadertoy.com until Shadertoy 0.8.8, GLSL ES 1.0 https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf, and of the presets. It is compiled as GLSL 1.20.\n" \
     "\n" \
-    "This help only covers the parts of GLSL ES that are relevant for Shadertoy. For the complete specification please have a look at GLSL ES 1.0 specification https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf or pages 3 and 4 of the OpenGL ES 2.0 quick reference card https://www.khronos.org/opengles/sdk/docs/reference_cards/OpenGL-ES-2_0-Reference-card.pdf\n" \
-    "A Shadertoy/GLSL tutorial can be found at https://www.shadertoy.com/view/Md23DV\n" \
+    "This help only covers the parts of GLSL ES that are relevant for Shadertoy. For the complete specification please have a look at the GLSL ES 3.0 https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf and GLSL ES 1.0 https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf specifications, or at the OpenGL ES 3.0 https://www.khronos.org/files/opengles3-quick-reference-card.pdf and OpenGL ES 2.0 https://www.khronos.org/files/opengles20-reference-card.pdf quick reference cards.\n" \
+    "See also the Shadertoy/GLSL tutorial https://www.shadertoy.com/view/Md23DV.\n" \
+    "\n" \
+    "Running a shader of shadertoy.com\n" \
+    "\n" \
+    "1. In the \"Image Shader\" group, copy the code of the \"Image\" tab of the shader into \"Source\". If the shader has a \"Common\" tab, copy the code of that tab first, and the code of the \"Image\" tab below it. Shaders with \"Buffer\" tabs are multipass shaders (see below).\n" \
+    "2. Set \"Shader Language\" to \"WebGL 2\", then press \"Compile\". If there is an error, the line numbers in its messages are those of \"Source\".\n" \
+    "3. Connect an image to each iChannel input that the shader uses, and set the filter and wrap parameters of that input as on the web site.\n" \
+    "\n" \
+    "A comment line `// Language: WebGL 2` (or `// Language: WebGL 1`) in the source sets \"Shader Language\" when the source is loaded from a file or a preset, pasted, or edited. Without this comment, \"Shader Language\" stays as it is, except when a preset is loaded: a preset without this comment is in WebGL 1. Undoing a paste brings back the source, but not \"Shader Language\".\n" \
+    "\n" \
+    "The differences with the web site are:\n" \
+    "\n" \
+    "* Alpha: the alpha channel that the shader writes is kept in the output, where the web site shows an opaque image. Some shaders leave alpha to 0, and their image then disappears when it is merged over another one: add `fragColor.a = 1.;` at the end of `mainImage()`.\n" \
+    "* Inputs: the channels are 2D images. Cubemaps, volumes, the keyboard, the microphone and the VR function `mainVR()` are not supported. As on the web site, a channel without an input is black and opaque.\n" \
+    "* Time: `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. `iTimeDelta` is always the duration of one frame.\n" \
+    "* Mouse: while \"Mouse Pressed\" is on, `iMouse.w` is positive at every frame, where on the web site it is positive only at the frame of the click.\n" \
+    "* Date: `iDate` is computed from \"Start Date\" and the timeline, not from the clock.\n" \
+    "* Sound: `iSampleRate` is always 44100.\n" \
+    "* Other names: `iCh0` to `iCh3` and `st_assert()` do not exist.\n" \
+    "* Variables: on the web site, the variables that the shader does not initialize are usually set to 0. Here their value depends on the graphics driver: initialize them.\n" \
+    "* Gamma correction: see \"Issues with Gamma correction\" below.\n" \
     "\n" \
     "Image shaders\n" \
     "\n" \
@@ -109,6 +130,7 @@ namespace Shadertoy {
     "    Flow Control: if else for return break continue\n" \
     "    Output: vec4 fragColor\n" \
     "    Input: vec2 fragCoord\n" \
+    "    WebGL 2 only: uint uvec2 uvec3 uvec4, mat2x3 and the other non-square matrices, integer operators (remainder, shifts, and bitwise and, or, exclusive or, not), switch, arrays with initial values (float a[3] = float[3](1., 2., 3.);) and a .length(), integer constants such as 0xffu\n" \
     "\n" \
     "\n" \
     "Built-in Functions (see http://www.shaderific.com/glsl-functions/ for details):\n" \
@@ -203,6 +225,24 @@ namespace Shadertoy {
     "    vec4 texture2DProjGradEXT(sampler2D sampler, vec4 P, vec2 dPdx, vec2 dPdy)\n" \
     "    vec4 textureCubeGradEXT(samplerCube sampler, vec3 P, vec3 dPdx, vec3 dPdy)\n" \
     "\n" \
+    "In WebGL 2, the functions above with a name that starts with texture2D or textureCube do not exist, and the lookup functions are:\n" \
+    "    vec4 texture(sampler2D sampler, vec2 coord)\n" \
+    "    vec4 texture(sampler2D sampler, vec2 coord, float bias)\n" \
+    "    vec4 textureLod(sampler2D sampler, vec2 coord, float lod)\n" \
+    "    vec4 textureGrad(sampler2D sampler, vec2 P, vec2 dPdx, vec2 dPdy)\n" \
+    "    vec4 textureProj(sampler2D sampler, vec3 coord)\n" \
+    "    vec4 texelFetch(sampler2D sampler, ivec2 pixel, int lod)\n" \
+    "    ivec2 textureSize(sampler2D sampler, int lod)\n" \
+    "\n" \
+    "WebGL 2 Functions\n" \
+    "    type sinh, cosh, tanh, asinh, acosh, atanh (type x)\n" \
+    "    type trunc, round, roundEven (type x)\n" \
+    "    type modf (type x, out type i)\n" \
+    "    mat transpose (mat m), mat inverse (mat m), float determinant (mat m), mat outerProduct (vec c, vec r)\n" \
+    "    bvec isnan (type x), bvec isinf (type x)\n" \
+    "    floatBitsToInt, floatBitsToUint, intBitsToFloat, uintBitsToFloat\n" \
+    "    packHalf2x16, unpackHalf2x16, packUnorm2x16, unpackUnorm2x16, packSnorm2x16, unpackSnorm2x16\n" \
+    "\n" \
     "Function Derivatives\n" \
     "    type dFdx( type x ), dFdy( type x )\n" \
     "    type fwidth( type p )\n" \
@@ -211,7 +251,7 @@ namespace Shadertoy {
     "How-to\n" \
     "\n" \
     "    Use structs: struct myDataType { float occlusion; vec3 color; }; myDataType myData = myDataType(0.7, vec3(1.0, 2.0, 3.0));\n" \
-    "    Initialize arrays: arrays cannot be initialized in WebGL.\n" \
+    "    Initialize arrays: arrays cannot be initialized in WebGL 1. In WebGL 2: float a[2] = float[2](1., 2.);\n" \
     "    Do conversions: int a = 3; float b = float(a);\n" \
     "    Do component swizzling: vec4 a = vec4(1.0,2.0,3.0,4.0); vec4 b = a.zyyw;\n" \
     "    Access matrix components: mat4 m; m[1] = vec4(2.0); m[0][0] = 1.0; m[2][3] = 2.0;\n" \
@@ -231,8 +271,8 @@ namespace Shadertoy {
     "vec3	iResolution	image	The viewport resolution (z is pixel aspect ratio, usually 1.0)\n" \
     "float	iTime	image/sound	Current time in seconds\n" \
     "float	iTimeDelta	image	Time it takes to render a frame, in seconds\n" \
-    "int	iFrame	image	Current frame\n" \
-    "float	iFrameRate	image	Number of frames rendered per second\n" \
+    "int	iFrame	image	Current frame (the frame number on the timeline)\n" \
+    "float	iFrameRate	image	Number of frames per second (WebGL 2 only)\n" \
     "float	iChannelTime[" STRINGISE(NBINPUTS) "]	image	Time for channel (if video or sound), in seconds\n" \
     "vec3	iChannelResolution[" STRINGISE(NBINPUTS) "]	image/sound	Input texture resolution for each channel\n" \
     "vec2   iChannelOffset[" STRINGISE(NBINPUTS) "]   image   Input texture offset in pixel coords for each channel\n" \
@@ -243,7 +283,7 @@ namespace Shadertoy {
     "vec2	iRenderScale	image	The OpenFX render scale (e.g. 0.5,0.5 when rendering half-size) [OFX plugin only]\n" \
     "\n" \
     "Shadertoy Outputs\n" \
-    "For image shaders, fragColor is used as output channel. It is not, for now, mandatory but recommended to leave the alpha channel to 1.0.\n" \
+    "For image shaders, fragColor is used as output channel. Its alpha channel is the alpha channel of the output image: set it to 1.0 for an opaque image.\n" \
     "\n" \
     "For sound shaders, the mainSound() function returns a vec2 containing the left and right (stereo) sound channel wave data.\n" \
     "\n" \
@@ -270,6 +310,8 @@ namespace Shadertoy {
     "  `// iChannel1: Noise (A noise texture to be used for random number calculations. The texture should not be frame-varying.)`\n" \
     "* This one also sets the filter and wrap parameters:\n" \
     "  `// iChannel0: Source (Source image.), filter=linear, wrap=clamp`\n" \
+    "* The following comment line sets the \"Shader Language\" parameter when the source is loaded, pasted or edited (possible values are WebGL 1 and WebGL 2):\n" \
+    "  `// Language: WebGL 2`\n" \
     "* And this one sets the output bounding box (possible values are Default, Union, Intersection, and iChannel0 to iChannel3):\n" \
     "  `// BBox: iChannel0`\n" \
     "\n" \
@@ -360,14 +402,35 @@ namespace Shadertoy {
 #define kPluginDescriptionMarkdown \
     "Apply a [Shadertoy](http://www.shadertoy.com) fragment shader.\n" \
     "\n" \
-    "This plugin implements [Shadertoy 0.8.8](https://www.shadertoy.com/about), but multipass shaders and sound are not supported. Some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.\n" \
+    "This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). Multipass shaders and sound are not supported, but some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.\n" \
     "\n" \
-    "[Shadertoy 0.8.8](https://www.shadertoy.com/about) uses WebGL 1.0 (a.k.a. [GLSL ES 1.0](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf) from GLES 2.0), based on [GLSL 1.20](https://www.khronos.org/registry/OpenGL/specs/gl/GLSLangSpec.1.20.pdf)\n" \
+    "The \"Shader Language\" parameter, in the \"Image Shader\" group, gives the language of the shader source:\n" \
     "\n" \
-    "Note that the more recent [Shadertoy 0.9.1](https://www.shadertoy.com/about) uses WebGL 2.0 (a.k.a. [GLSL ES 3.0](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf) from GLES 3.0), based on [GLSL 3.3](https://www.khronos.org/registry/OpenGL/specs/gl/GLSLangSpec.3.30.pdf)\n" \
+    "* __WebGL 2__: the language of the shaders of shadertoy.com since Shadertoy 0.9.1, [GLSL ES 3.0](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf). It is compiled as GLSL 3.30, and needs OpenGL 3.3 or later for a GPU render (always available on macOS).\n" \
+    "* __WebGL 1__ (the default): the language of the shaders of shadertoy.com until Shadertoy 0.8.8, [GLSL ES 1.0](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf), and of the presets. It is compiled as GLSL 1.20.\n" \
     "\n" \
-    "This help only covers the parts of GLSL ES that are relevant for Shadertoy. For the complete specification please have a look at [GLSL ES 1.0 specification](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf) or pages 3 and 4 of the [OpenGL ES 2.0 quick reference card](https://www.khronos.org/opengles/sdk/docs/reference_cards/OpenGL-ES-2_0-Reference-card.pdf).\n" \
+    "This help only covers the parts of GLSL ES that are relevant for Shadertoy. For the complete specification please have a look at the [GLSL ES 3.0](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf) and [GLSL ES 1.0](https://www.khronos.org/registry/OpenGL/specs/es/2.0/GLSL_ES_Specification_1.00.pdf) specifications, or at the [OpenGL ES 3.0](https://www.khronos.org/files/opengles3-quick-reference-card.pdf) and [OpenGL ES 2.0](https://www.khronos.org/files/opengles20-reference-card.pdf) quick reference cards.\n" \
     "See also the [Shadertoy/GLSL tutorial](https://www.shadertoy.com/view/Md23DV).\n" \
+    "\n" \
+    "### Running a shader of shadertoy.com\n" \
+    "\n" \
+    "1. In the \"Image Shader\" group, copy the code of the \"Image\" tab of the shader into \"Source\". If the shader has a \"Common\" tab, copy the code of that tab first, and the code of the \"Image\" tab below it. Shaders with \"Buffer\" tabs are multipass shaders (see below).\n" \
+    "2. Set \"Shader Language\" to \"WebGL 2\", then press \"Compile\". If there is an error, the line numbers in its messages are those of \"Source\".\n" \
+    "3. Connect an image to each iChannel input that the shader uses, and set the filter and wrap parameters of that input as on the web site.\n" \
+    "\n" \
+    "A comment line `// Language: WebGL 2` (or `// Language: WebGL 1`) in the source sets \"Shader Language\" when the source is loaded from a file or a preset, pasted, or edited. Without this comment, \"Shader Language\" stays as it is, except when a preset is loaded: a preset without this comment is in WebGL 1. Undoing a paste brings back the source, but not \"Shader Language\".\n" \
+    "\n" \
+    "The differences with the web site are:\n" \
+    "\n" \
+    "* __Alpha:__ the alpha channel that the shader writes is kept in the output, where the web site shows an opaque image. Some shaders leave alpha to 0, and their image then disappears when it is merged over another one: add `fragColor.a = 1.;` at the end of `mainImage()`.\n" \
+    "* __Inputs:__ the channels are 2D images. Cubemaps, volumes, the keyboard, the microphone and the VR function `mainVR()` are not supported. As on the web site, a channel without an input is black and opaque.\n" \
+    "* __Time:__ `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. `iTimeDelta` is always the duration of one frame.\n" \
+    "* __Mouse:__ while \"Mouse Pressed\" is on, `iMouse.w` is positive at every frame, where on the web site it is positive only at the frame of the click.\n" \
+    "* __Date:__ `iDate` is computed from \"Start Date\" and the timeline, not from the clock.\n" \
+    "* __Sound:__ `iSampleRate` is always 44100.\n" \
+    "* __Other names:__ `iCh0` to `iCh3` and `st_assert()` do not exist.\n" \
+    "* __Variables:__ on the web site, the variables that the shader does not initialize are usually set to 0. Here their value depends on the graphics driver: initialize them.\n" \
+    "* __Gamma correction:__ see \"Issues with Gamma correction\" below.\n" \
     "\n" \
     "### Image shaders\n" \
     "\n" \
@@ -391,6 +454,7 @@ namespace Shadertoy {
     "* __Flow Control:__ if else for return break continue\n" \
     "* __Output:__ vec4 fragColor\n" \
     "* __Input:__ vec2 fragCoord\n" \
+    "* __WebGL 2 only:__ uint uvec2 uvec3 uvec4, mat2x3 and the other non-square matrices, integer operators (remainder, shifts, and bitwise and, or, exclusive or, not), `switch`, arrays with initial values (`float a[3] = float[3](1., 2., 3.);`) and a `.length()`, integer constants such as `0xffu`\n" \
     "\n" \
     "\n" \
     "### Built-in Functions [(details)](http://www.shaderific.com/glsl-functions/)\n" \
@@ -492,6 +556,26 @@ namespace Shadertoy {
     "* vec4 texture2DProjGradEXT(sampler2D sampler, vec4 P, vec2 dPdx, vec2 dPdy)\n" \
     "* vec4 textureCubeGradEXT(samplerCube sampler, vec3 P, vec3 dPdx, vec3 dPdy)\n" \
     "\n" \
+    "In WebGL 2, the functions above with a name that starts with texture2D or textureCube do not exist, and the lookup functions are:\n" \
+    "\n" \
+    "* vec4 texture(sampler2D sampler, vec2 coord)\n" \
+    "* vec4 texture(sampler2D sampler, vec2 coord, float bias)\n" \
+    "* vec4 textureLod(sampler2D sampler, vec2 coord, float lod)\n" \
+    "* vec4 textureGrad(sampler2D sampler, vec2 P, vec2 dPdx, vec2 dPdy)\n" \
+    "* vec4 textureProj(sampler2D sampler, vec3 coord)\n" \
+    "* vec4 texelFetch(sampler2D sampler, ivec2 pixel, int lod)\n" \
+    "* ivec2 textureSize(sampler2D sampler, int lod)\n" \
+    "\n" \
+    "#### WebGL 2 Functions\n" \
+    "\n" \
+    "* *type* sinh, cosh, tanh, asinh, acosh, atanh (*type* x)\n" \
+    "* *type* trunc, round, roundEven (*type* x)\n" \
+    "* *type* modf (*type* x, out *type* i)\n" \
+    "* mat transpose (mat m), mat inverse (mat m), float determinant (mat m), mat outerProduct (vec c, vec r)\n" \
+    "* bvec isnan (*type* x), bvec isinf (*type* x)\n" \
+    "* floatBitsToInt, floatBitsToUint, intBitsToFloat, uintBitsToFloat\n" \
+    "* packHalf2x16, unpackHalf2x16, packUnorm2x16, unpackUnorm2x16, packSnorm2x16, unpackSnorm2x16\n" \
+    "\n" \
     "#### Function Derivatives\n" \
     "\n" \
     "* *type* dFdx( *type* x ), dFdy( *type* x )\n" \
@@ -501,7 +585,7 @@ namespace Shadertoy {
     "### How-to\n" \
     "\n" \
     "* __Use structs:__ `struct myDataType { float occlusion; vec3 color; }; myDataType myData = myDataType(0.7, vec3(1.0, 2.0, 3.0));`\n" \
-    "* __Initialize arrays:__ arrays cannot be initialized in WebGL.\n" \
+    "* __Initialize arrays:__ arrays cannot be initialized in WebGL 1. In WebGL 2: `float a[2] = float[2](1., 2.);`\n" \
     "* __Do conversions:__ `int a = 3; float b = float(a);`\n" \
     "* __Do component swizzling:__ `vec4 a = vec4(1.0,2.0,3.0,4.0); vec4 b = a.zyyw;`\n" \
     "* __Access matrix components:__ `mat4 m; m[1] = vec4(2.0); m[0][0] = 1.0; m[2][3] = 2.0;`\n" \
@@ -523,8 +607,8 @@ namespace Shadertoy {
     "vec3 | iResolution | image | The viewport resolution (z is pixel aspect ratio, usually 1.0)\n" \
     "float | iTime | image/sound | Current time in seconds\n" \
     "float | iTimeDelta | image | Time it takes to render a frame, in seconds\n" \
-    "int | iFrame | image | Current frame\n" \
-    "float | iFrameRate | image | Number of frames rendered per second\n" \
+    "int | iFrame | image | Current frame (the frame number on the timeline)\n" \
+    "float | iFrameRate | image | Number of frames per second (WebGL 2 only)\n" \
     "float | iChannelTime[" STRINGISE (NBINPUTS) "] | image | Time for channel (if video or sound), in seconds\n" \
     "vec3 | iChannelResolution[" STRINGISE (NBINPUTS) "] | image/sound | Input texture resolution for each channel\n" \
     "vec2 | iChannelOffset[" STRINGISE(NBINPUTS) "] | image | Input texture offset in pixel coords for each channel\n" \
@@ -535,7 +619,7 @@ namespace Shadertoy {
     "vec2 | iRenderScale | image | The OpenFX render scale (e.g. 0.5,0.5 when rendering half-size) [OFX plugin only]\n" \
     "\n" \
     "### Shadertoy Outputs\n" \
-    "For image shaders, fragColor is used as output channel. It is not, for now, mandatory but recommended to leave the alpha channel to 1.0.\n" \
+    "For image shaders, fragColor is used as output channel. Its alpha channel is the alpha channel of the output image: set it to 1.0 for an opaque image.\n" \
     "\n" \
     "For sound shaders, the mainSound() function returns a vec2 containing the left and right (stereo) sound channel wave data.\n" \
     "\n" \
@@ -562,6 +646,8 @@ namespace Shadertoy {
     "  `// iChannel1: Noise (A noise texture to be used for random number calculations. The texture should not be frame-varying.)`\n" \
     "* This one also sets the filter and wrap parameters:\n" \
     "  `// iChannel0: Source (Source image.), filter=linear, wrap=clamp`\n" \
+    "* The following comment line sets the \"Shader Language\" parameter when the source is loaded, pasted or edited (possible values are WebGL 1 and WebGL 2):\n" \
+    "  `// Language: WebGL 2`\n" \
     "* And this one sets the output bounding box (possible values are Default, Union, Intersection, and iChannel0 to iChannel3):\n" \
     "  `// BBox: iChannel0`\n" \
     "\n" \
@@ -654,7 +740,11 @@ namespace Shadertoy {
 //      a Format value that is not an option (a corrupt project) leaves the format size and PAR as they are (#506);
 //      in the general context, the time domain is the union of the frame ranges of the connected iChannels (all
 //      optional), the spec's rule applied to them; a host that follows the OFX spec made it infinite; with no input
-//      connected, the host decides (Natron#3010)
+//      connected, the host decides (Natron#3010);
+//      Shader Language: WebGL 2 shaders, compiled as GLSL 3.30 (the default is WebGL 1, as before);
+//      iFrame is the frame number (it was always 0);
+//      a channel without an input is black (iChannel1 to iChannel3 showed the image of iChannel0);
+//      the CPU render writes an Alpha Output, and images whose rows are padded (it failed)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -670,6 +760,7 @@ namespace Shadertoy {
     "uniform vec3      iResolution;           // viewport resolution (in pixels)\n" \
     "uniform float     iTime;           // shader playback time (in seconds)\n" \
     "uniform float     iTimeDelta;            // render time (in seconds)\n" \
+    "uniform float     iFrameRate;            // number of frames per second (WebGL 2 only)\n" \
     "uniform int       iFrame;                // shader playback frame\n" \
     "uniform float     iChannelTime[" STRINGISE (NBINPUTS) "];       // channel playback time (in seconds)\n" \
     "uniform vec3      iChannelResolution[" STRINGISE (NBINPUTS) "]; // channel resolution (in pixels)\n" \
@@ -726,6 +817,12 @@ namespace Shadertoy {
 #define kParamImageShaderSourceLabel "Source"
 #define kParamImageShaderSourceHint "Image shader.\n\n" kShaderInputsHint
 
+#define kParamShaderLanguage "shaderLanguage"
+#define kParamShaderLanguageLabel "Shader Language"
+#define kParamShaderLanguageHint "The language of the shader source. The shaders of shadertoy.com are written in WebGL 2. The presets are in WebGL 1: loading a preset sets this to WebGL 1, except if its source contains a comment \"// Language: WebGL 2\". Such a comment also sets the language when the source is loaded from a file, pasted or edited."
+#define kParamShaderLanguageOptionWebGL1 "WebGL 1", "GLSL ES 1.00, the language of shadertoy.com until the end of 2016, and of the presets.", "webgl1"
+#define kParamShaderLanguageOptionWebGL2 "WebGL 2", "GLSL ES 3.00, the language of shadertoy.com today (texelFetch, textureLod, integers and bit operations, switch...). Requires OpenGL 3.3 or later (always available on macOS).", "webgl2"
+
 #define kParamImageShaderCompile "imageShaderCompile"
 #define kParamImageShaderCompileLabel "Compile"
 #define kParamImageShaderCompileHint "Compile the image shader."
@@ -759,7 +856,7 @@ namespace Shadertoy {
     "    vec3 sinetex = vec3(0.5+0.5*amplitude*sin(fragCoord.x/(size*iRenderScale.x)),\n" \
     "                        0.5+0.5*amplitude*sin(fragCoord.y/(size*iRenderScale.y)),\n" \
     "                        0.5+0.5*sin(iTime));\n" \
-    "    fragColor = vec4(amplitude*sinetex + (1 - amplitude)*texture2D( iChannel0, uv ).xyz,1.0);\n"  \
+    "    fragColor = vec4(amplitude*sinetex + (1. - amplitude)*texture( iChannel0, uv ).xyz,1.0);\n"  \
     "}"
 
 // mouse parameters, see:
@@ -1063,6 +1160,7 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _imageShaderPresetDir(NULL)
     , _imageShaderPreset(NULL)
     , _imageShaderPresetString(NULL)
+    , _shaderLanguage(NULL)
     , _imageShaderSource(NULL)
     , _imageShaderCompile(NULL)
     , _imageShaderTriggerRender(NULL)
@@ -1106,7 +1204,7 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _imageShaderCompiled(false)
     , _openGLContextData()
     , _openGLContextAttached(false)
-    , _rendererInfoIsMesa(false)
+    , _rendererInfoPath(0)
     , _presets(gPresetsDefault)
 {
     _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -1152,11 +1250,12 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
         _imageShaderPreset = fetchChoiceParam(kParamImageShaderPreset);
         _imageShaderPresetString = fetchStringParam(kNatronOfxParamStringSublabelName);
     }
+    _shaderLanguage = fetchChoiceParam(kParamShaderLanguage);
     _imageShaderSource = fetchStringParam(kParamImageShaderSource);
     _imageShaderCompile = fetchPushButtonParam(kParamImageShaderCompile);
     _imageShaderTriggerRender = fetchIntParam(kParamImageShaderTriggerRender);
     _imageShaderParamsUpdated = fetchBooleanParam(kParamImageShaderParamsUpdated);
-    assert(_imageShaderFileName && _imageShaderSource && _imageShaderCompile && _imageShaderTriggerRender && _imageShaderParamsUpdated);
+    assert(_imageShaderFileName && _shaderLanguage && _imageShaderSource && _imageShaderCompile && _imageShaderTriggerRender && _imageShaderParamsUpdated);
     _mouseParams = fetchBooleanParam(kParamMouseParams);
     assert(_mouseParams);
     _mousePosition = fetchDouble2DParam(kParamMousePosition);
@@ -1312,11 +1411,13 @@ ShadertoyPlugin::render(const RenderArguments &args)
 
     {
         // _rendererInfo is filled by whichever path renders first: refill it when the path
-        // changes (on Resolve, GL on the Edit/Color pages, OSMesa on the Fusion page)
+        // changes (on Resolve, GL on the Edit/Color pages, OSMesa on the Fusion page; on macOS,
+        // WebGL 2 shaders are rendered in another OpenGL context)
+        const int path = (openGLRender ? 0 : 1) + ( (_shaderLanguage->getValue() == eShaderLanguageWebGL2) ? 2 : 0 );
         std::lock_guard<std::mutex> lock(_rendererInfoMutex);
-        if (_rendererInfoIsMesa == openGLRender) {
+        if (_rendererInfoPath != path) {
             _rendererInfo.clear();
-            _rendererInfoIsMesa = !openGLRender;
+            _rendererInfoPath = path;
         }
     }
 
@@ -2129,6 +2230,29 @@ ShadertoyPlugin::resetParamsValues()
     }
 } // ShadertoyPlugin::resetParamsValues
 
+// Set the source to the contents of a file, and the language to that of its "// Language:" comment (without one, WebGL 1
+// for a preset). Returns false, with a message, if the file can't be read.
+bool
+ShadertoyPlugin::loadImageShader(const string& fileName,
+                                 bool isPreset)
+{
+    std::ifstream t( fileName.c_str() );
+    if ( !t.good() ) {
+        sendMessage(Message::eMessageError, "", string("Error: Cannot open file ") + fileName);
+
+        return false;
+    }
+    const string str( ( std::istreambuf_iterator<char>(t) ), std::istreambuf_iterator<char>() );
+    _imageShaderSource->setValue(str);
+    // here too, since a host may not call changedParam() for a source that does not change (Reload)
+    ShaderLanguageEnum language = eShaderLanguageWebGL1;
+    if (getLanguageInfo(str.c_str(), language) || isPreset) {
+        _shaderLanguage->setValue(language);
+    }
+
+    return true;
+}
+
 void
 ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
                               const string &paramName)
@@ -2147,18 +2271,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         string imageShaderFileName;
         _imageShaderFileName->getValueAtTime(time, imageShaderFileName);
         if ( !imageShaderFileName.empty() ) {
-            std::ifstream t( imageShaderFileName.c_str() );
-            if ( t.bad() ) {
-                sendMessage(Message::eMessageError, "", string("Error: Cannot open file ") + imageShaderFileName);
-            } else {
-                string str;
-                t.seekg(0, std::ios::end);
-                str.reserve( t.tellg() );
-                t.seekg(0, std::ios::beg);
-                str.assign( ( std::istreambuf_iterator<char>(t) ),
-                            std::istreambuf_iterator<char>() );
-                _imageShaderSource->setValue(str);
-            }
+            loadImageShader(imageShaderFileName, false);
         }
     } else if (paramName == kParamImageShaderPresetDir) {
         string dir;
@@ -2176,18 +2289,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
             // load image shader from file
             string imageShaderFileName = _presets[preset].filename;
             if ( !imageShaderFileName.empty() ) {
-                std::ifstream t( imageShaderFileName.c_str() );
-                if ( t.bad() ) {
-                    sendMessage(Message::eMessageError, "", string("Error: Cannot open file ") + imageShaderFileName);
-                } else {
-                    string str;
-                    t.seekg(0, std::ios::end);
-                    str.reserve( t.tellg() );
-                    t.seekg(0, std::ios::beg);
-                    str.assign( ( std::istreambuf_iterator<char>(t) ),
-                               std::istreambuf_iterator<char>() );
-                    _imageShaderSource->setValue(str);
-                }
+                loadImageShader(imageShaderFileName, true);
                 std::string label;
                 _imageShaderPreset->getOption(preset + 1, label);
                 // keep only the preset name
@@ -2254,12 +2356,26 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         resetParamsValues();
     } else if (paramName == kParamImageShaderSource) {
         _imageShaderCompile->setEnabled(true);
+        {
+            // a "// Language: WebGL 2" comment
+            string source;
+            _imageShaderSource->getValue(source);
+            ShaderLanguageEnum language;
+            if ( getLanguageInfo(source.c_str(), language) && ( _shaderLanguage->getValue() != (int)language ) ) {
+                _shaderLanguage->setValue(language);
+            }
+        }
         if (args.reason == eChangeUserEdit) {
-            _imageShaderPreset->setValue(0);
+            if (_imageShaderPreset) {
+                _imageShaderPreset->setValue(0);
+            }
             if (_imageShaderPresetString) {
                 _imageShaderPresetString->setValue("");
             }
         }
+    } else if (paramName == kParamShaderLanguage) {
+        // the next render compiles the source in this language: its error message may not hold anymore
+        clearPersistentMessage();
     } else if ( ( (paramName == kParamCount) ||
                   starts_with(paramName, kParamName) ) && (args.reason == eChangeUserEdit) ) {
         {
@@ -2310,6 +2426,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         sendMessage(Message::eMessageMessage, "", kPluginDescription);
 #if defined(HAVE_OSMESA)
     } else if (paramName == kParamEnableGPU) {
+        clearPersistentMessage(); // it may not hold for the other renderer
         setSupportsOpenGLRender( _enableGPU->getValueAtTime(args.time) );
         {
             std::lock_guard<std::mutex> lock(_rendererInfoMutex);
@@ -2861,6 +2978,24 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             param->setEvaluateOnChange(false);
             if (page) {
                 page->addChild(*param);
+            }
+        }
+
+        {
+            ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamShaderLanguage);
+            param->setLabel(kParamShaderLanguageLabel);
+            param->setHint(kParamShaderLanguageHint);
+            assert(param->getNOptions() == ShadertoyPlugin::eShaderLanguageWebGL1);
+            param->appendOption(kParamShaderLanguageOptionWebGL1);
+            assert(param->getNOptions() == ShadertoyPlugin::eShaderLanguageWebGL2);
+            param->appendOption(kParamShaderLanguageOptionWebGL2);
+            param->setDefault(ShadertoyPlugin::eShaderLanguageWebGL1);
+            param->setAnimates(false);
+            if (page) {
+                page->addChild(*param);
+            }
+            if (group) {
+                param->setParent(*group);
             }
         }
 

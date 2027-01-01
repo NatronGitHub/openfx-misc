@@ -117,6 +117,8 @@ concurrency:
 env:
   # The release tools of the workflow's own commit (see "Tools" above)
   TOOLS: .release-tools/.github/tools
+  # (but render-shadertoy-osmesa.sh runs the tag's own render cases: they know its params)
+  RENDERTEST: .github/tools/rendertest.sh
   # The tag of the release: the pushed tag, or the "tag" input of a manual run
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
   # The osmesa-install release of the prebuilt OSMesa (macOS, Windows, and Linux when listed):
@@ -695,7 +697,15 @@ jobs:
         # and render every preset (no compile error, no NaN), with the MSVC hostDemo
         if: matrix.arch == 'x64'
         timeout-minutes: 15
-        run: '"$TOOLS"/render-shadertoy-osmesa.sh msvc/install-shadertoy-osmesa/OFX/Plugins msvc/hostdemo/bin/hostDemo.exe'
+        run: |
+          # a python3 command for rendertest.sh (the runner has python), ahead of any python3 stub
+          shim="$(cygpath -u "$RUNNER_TEMP")/python3"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec python "$@"\n' > "$shim/python3"
+          chmod +x "$shim/python3"
+          export PATH="$shim:$PATH"
+          python3 --version
+          "$TOOLS"/render-shadertoy-osmesa.sh msvc/install-shadertoy-osmesa/OFX/Plugins msvc/hostdemo/bin/hostDemo.exe
       - name: Checkout Natron's source-archive.sh (corresponding source)
         # Natron's tools/license at NATRON_SOURCES, never a copy, and its OSMesa pins
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

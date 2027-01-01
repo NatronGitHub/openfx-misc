@@ -864,6 +864,9 @@ jobs:
         if: matrix.arch == 'x64'
         timeout-minutes: 15
         run: |
+          # the python3 command of the smoke test above, for rendertest.sh
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/python3:$PATH"
+          python3 --version
           .github/tools/render-shadertoy-osmesa.sh msvc/install-shadertoy-osmesa/OFX/Plugins msvc/hostdemo/bin/hostDemo.exe 2>&1 |
               tee test-results/render-shadertoy-osmesa.txt
       - name: Upload hostDemo (x64, for the smoke test of the Arm64X bundles)

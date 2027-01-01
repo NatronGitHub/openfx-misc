@@ -382,6 +382,10 @@ if(BUILD_SHADERTOY)
                 Shadertoy/presets) # with its contents
   supportext_add_sources(Shadertoy COMPONENTS THREADS)
   target_link_libraries(Shadertoy PRIVATE OpenGL::GL ${CMAKE_DL_LIBS}) # dl: eglGetCurrentContext lookup
+  if(APPLE)
+    # the images that WebGL 2 shaders share with the host's OpenGL context
+    target_link_libraries(Shadertoy PRIVATE "-framework IOSurface" "-framework CoreFoundation")
+  endif()
   # MSVC: GL/glext.h. With USE_OSMESA, ShadertoyRenderMesa.cpp uses Mesa's GL/gl.h and glext.h
   # instead (below), so this bundled (2017) glext.h only goes to the other sources.
   if(MSVC AND USE_OSMESA)
