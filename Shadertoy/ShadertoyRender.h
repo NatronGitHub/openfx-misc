@@ -1262,6 +1262,76 @@ listShaderParams(GLuint program,
     std::sort(params.extraParameters.begin(), params.extraParameters.end(), ShadertoyPlugin::ExtraParameter::less_than_pos());
 }
 
+// The sized internal format of a texture of this format (GL_RGBA or GL_ALPHA) and type.
+static GLint
+textureInternalFormat(GLenum format,
+                      GLenum type)
+{
+    const bool isAlpha = (format == GL_ALPHA);
+    switch (type) {
+    case GL_UNSIGNED_BYTE:
+
+        return isAlpha ? GL_ALPHA8 : GL_RGBA8;
+    case GL_UNSIGNED_SHORT:
+
+        return isAlpha ? GL_ALPHA16 : GL_RGBA16;
+    default:
+        assert(type == GL_FLOAT);
+
+        return isAlpha ? GL_ALPHA32F_ARB : GL_RGBA32F_ARB;
+    }
+}
+
+// Are the rows of a width-pixel wide image contiguous, from the bottom to the top, as OpenGL reads and writes them?
+static bool
+rowsAreContiguous(const OFX::Image& image,
+                  int width)
+{
+    return image.getRowBytes() == width * image.getPixelBytes();
+}
+
+// Load an image, whose rows may have any stride, into level 0 of the texture that is bound to target.
+static void
+loadTexture(GLenum target,
+            GLint internalFormat,
+            GLenum format,
+            GLenum type,
+            const OFX::Image& image)
+{
+    const OfxRectI bounds = image.getBounds();
+    const int width = bounds.x2 - bounds.x1;
+    const int height = bounds.y2 - bounds.y1;
+    const bool contiguous = rowsAreContiguous(image, width);
+    glTexImage2D(target, 0, internalFormat, width, height, 0, format, type, contiguous ? image.getPixelData() : NULL);
+    for (int y = 0; !contiguous && y < height; ++y) {
+        glTexSubImage2D( target, 0, 0, y, width, 1, format, type, image.getPixelAddress(bounds.x1, bounds.y1 + y) );
+    }
+}
+
+// Copy the contiguous RGBA pixels of the window to an image of the same depth, RGBA or Alpha (only the alpha).
+static void
+copyToImage(const std::vector<char>& rgba,
+            const OfxRectI& window,
+            OFX::Image* image)
+{
+    const int width = window.x2 - window.x1;
+    const int dstBytes = image->getPixelBytes();
+    const bool isAlpha = (image->getPixelComponents() == OFX::ePixelComponentAlpha);
+    const int srcBytes = isAlpha ? (4 * dstBytes) : dstBytes;
+    const char* src = rgba.data();
+    for (int y = window.y1; y < window.y2; ++y) {
+        char* dst = (char*)image->getPixelAddress(window.x1, y);
+        if (isAlpha) {
+            for (int x = 0; x < width; ++x) {
+                std::memcpy(dst + (std::size_t)x * dstBytes, src + (std::size_t)x * srcBytes + 3 * dstBytes, dstBytes);
+            }
+        } else {
+            std::memcpy(dst, src, (std::size_t)width * srcBytes);
+        }
+        src += (std::size_t)width * srcBytes;
+    }
+}
+
 void
 ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 {
@@ -1498,6 +1568,18 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
             return;
         }
     }
+    const int w = (renderWindow.x2 - renderWindow.x1);
+    const int h = (renderWindow.y2 - renderWindow.y1);
+    // Without textures, the render is always RGBA, here if it can't be in the output image: OSMesa has no alpha-only
+    // format, and an alpha-only framebuffer is optional in OpenGL
+    std::vector<char> rgba;
+    if ( dstImage && ( (dstComponents == OFX::ePixelComponentAlpha)
+#ifdef USE_OPENGL
+                       || !rowsAreContiguous(*dstImage, w)
+#endif
+                       ) ) {
+        rgba.resize( (std::size_t)w * h * 4 * ( (type == GL_FLOAT) ? 4 : (type == GL_UNSIGNED_SHORT) ? 2 : 1 ) );
+    }
 #ifdef USE_OSMESA
     /* Allocate the image buffer */
     OSMesaPrivate *osmesa;
@@ -1564,12 +1646,15 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         cpuDriver = cpuDriverOfOption( _cpuDriver->getValueAtTime(time) );
     }
     // we pass the address of the first pixel, which depends on the sign of rowBytes
-    GLsizei bufferWidth = renderWindow.x2 - renderWindow.x1;
-    GLsizei bufferHeight = renderWindow.y2 - renderWindow.y1;
     GLsizei bufferRowLength = std::abs( dst->getRowBytes() ) / dst->getPixelBytes();
     GLboolean bufferYUp = (dst->getRowBytes() > 0);
     void* buffer = bufferYUp ? dstImage->getPixelAddress(renderWindow.x1, renderWindow.y1) : dstImage->getPixelAddress(renderWindow.x1, renderWindow.y2 - 1);
-    osmesa->setContext(format, depthBits, type, stencilBits, accumBits, cpuDriver, buffer, bufferWidth, bufferHeight, bufferRowLength, bufferYUp);
+    if ( !rgba.empty() ) {
+        buffer = rgba.data();
+        bufferRowLength = w;
+        bufferYUp = true;
+    }
+    osmesa->setContext(GL_RGBA, depthBits, type, stencilBits, accumBits, cpuDriver, buffer, w, h, bufferRowLength, bufferYUp);
 #endif // ifdef USE_OSMESA
 
 #ifdef USE_OPENGL
@@ -1703,107 +1788,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glActiveTexture(GL_TEXTURE0);
 
-        GLint internalFormat = (GLint)format;
-        switch (format) {
-        case GL_ALPHA:
-            switch (type) {
-            case GL_UNSIGNED_BYTE:
-                internalFormat = GL_ALPHA8;
-                break;
-            case GL_UNSIGNED_SHORT:
-                internalFormat = GL_ALPHA16;
-                break;
-            case GL_FLOAT:
-                internalFormat = GL_ALPHA32F_ARB;
-                break;
-            case GL_HALF_FLOAT_ARB:
-                internalFormat = GL_ALPHA16F_ARB;
-                break;
-            default:
-                //format/type combo not supported
-                break;
-            }
-            break;
-        case GL_LUMINANCE:
-            switch (type) {
-            case GL_UNSIGNED_BYTE:
-                internalFormat = GL_R8;// GL_LUMINANCE8;
-                break;
-            case GL_UNSIGNED_SHORT:
-                internalFormat = GL_LUMINANCE16;
-                break;
-            case GL_FLOAT:
-                internalFormat = GL_LUMINANCE32F_ARB;
-                break;
-            case GL_HALF_FLOAT_ARB:
-                internalFormat = GL_LUMINANCE16F_ARB;
-                break;
-            default:
-                //format/type combo not supported
-                break;
-            }
-            break;
-        case GL_LUMINANCE_ALPHA:
-            switch (type) {
-            case GL_UNSIGNED_BYTE:
-                internalFormat = GL_RG8;// GL_LUMINANCE8_ALPHA8;
-                break;
-            case GL_UNSIGNED_SHORT:
-                internalFormat = GL_LUMINANCE16_ALPHA16;
-                break;
-            case GL_FLOAT:
-                internalFormat = GL_LUMINANCE_ALPHA32F_ARB;
-                break;
-            case GL_HALF_FLOAT_ARB:
-                internalFormat = GL_LUMINANCE_ALPHA16F_ARB;
-                break;
-            default:
-                //format/type combo not supported
-                break;
-            }
-            break;
-        case GL_RGB:
-            switch (type) {
-            case GL_UNSIGNED_BYTE:
-                internalFormat = GL_RGB8;
-                break;
-            case GL_UNSIGNED_SHORT:
-                internalFormat = GL_RGB16;
-                break;
-            case GL_FLOAT:
-                internalFormat = GL_RGB32F_ARB;
-                break;
-            case GL_HALF_FLOAT_ARB:
-                internalFormat = GL_RGB16F_ARB;
-                break;
-            default:
-                //format/type combo not supported
-                break;
-            }
-            break;
-        case GL_RGBA:
-            switch (type) {
-            case GL_UNSIGNED_BYTE:
-                internalFormat = GL_RGBA8;
-                break;
-            case GL_UNSIGNED_SHORT:
-                internalFormat = GL_RGBA16;
-                break;
-            case GL_FLOAT:
-                internalFormat = GL_RGBA32F_ARB;
-                break;
-            case GL_HALF_FLOAT_ARB:
-                internalFormat = GL_RGBA16F_ARB;
-                break;
-            default:
-                break;
-                //format/type combo not supported
-            }
-        default:
-            //bad format
-            break;
-        }
-
 #ifdef USE_OPENGL
         // create a framebuffer to render to (OpenGL off-screen rendering only)
         // see https://www.khronos.org/opengl/wiki/Framebuffer_Object_Extension_Examples
@@ -1811,8 +1795,8 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         glGenTextures(1, &dstIndex);
         assert(dstIndex > 0);
         glBindTexture(dstTarget, dstIndex);
-        glTexImage2D(dstTarget, 0, internalFormat, dstBounds.x2 - dstBounds.x1,
-                     dstBounds.y2 - dstBounds.y1, 0, format, type, NULL);
+        glTexImage2D(dstTarget, 0, textureInternalFormat(GL_RGBA, type), dstBounds.x2 - dstBounds.x1,
+                     dstBounds.y2 - dstBounds.y1, 0, GL_RGBA, type, NULL);
         //-------------------------
         glGenFramebuffers(1, &dstFrameBuffer);
         glBindFramebuffer(GL_FRAMEBUFFER, dstFrameBuffer);
@@ -1858,7 +1842,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         for (unsigned i = 0; i < NBINPUTS; ++i) {
             if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
                 glGenTextures(1, &srcIndex[i]);
-                OfxRectI srcBounds = src[i]->getBounds();
                 glBindTexture(srcTarget[i], srcIndex[i]);
                 // legacy mipmap generation was replaced by glGenerateMipmap from GL_ARB_framebuffer_object (see below)
                 if ( ( (filter[i] == eFilterMipmap) || (filter[i] == eFilterAnisotropic) ) && !supportsMipmap ) {
@@ -1868,9 +1851,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                     // requires extension GL_SGIS_generate_mipmap or OpenGL 1.4.
                     glTexParameteri(srcTarget[i], GL_GENERATE_MIPMAP, GL_TRUE); // Allocate the mipmaps
                 }
-                glTexImage2D( srcTarget[i], 0, internalFormat,
-                              srcBounds.x2 - srcBounds.x1, srcBounds.y2 - srcBounds.y1, 0,
-                              format, type, srcImage[i]->getPixelData() );
+                loadTexture(srcTarget[i], textureInternalFormat(format, type), format, type, *srcImage[i]);
                 glBindTexture(srcTarget[i], 0);
             }
         }
@@ -1879,8 +1860,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 
     bool haveAniso = contextData->haveAniso;
     float maxAnisoMax = contextData->maxAnisoMax;
-    int w = (renderWindow.x2 - renderWindow.x1);
-    int h = (renderWindow.y2 - renderWindow.y1);
 
 #ifdef USE_OPENGL
     if (!args.openGLEnabled) {
@@ -2279,7 +2258,8 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         // Read back the framebuffer content (OpenGL off-screen rendering only)
         if (!aborted) {
             // Copy pixels back into the destination.
-            glReadPixels(0, 0, w, h, format, type, dstImage->getPixelAddress(renderWindow.x1, renderWindow.y1));
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glReadPixels(0, 0, w, h, GL_RGBA, type, rgba.empty() ? dstImage->getPixelAddress(renderWindow.x1, renderWindow.y1) : rgba.data());
         }
 
         // Free the framebuffer and its resources.
@@ -2293,6 +2273,9 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 #     endif
         glCheckError();
 #endif
+        if ( !aborted && !rgba.empty() ) {
+            copyToImage(rgba, renderWindow, dstImage);
+        }
     }
 
 #ifdef USE_OSMESA
