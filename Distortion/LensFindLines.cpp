@@ -24,9 +24,12 @@
 #include "LensFindLines.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <numeric>
+#include <optional>
 #include <utility>
 
 #include "ImageBars.h"
@@ -56,6 +59,10 @@ constexpr std::size_t kMaxSolvedPoints = 4000; // about
 constexpr std::size_t kMaxPart = 1000; // points that are cut at once
 constexpr std::size_t kMaxLines = 100;
 constexpr std::size_t kMaxLinePoints = 20;
+
+// Snapping points to edges (LensAnalysis.md, section 8), in pixels
+constexpr double kMaxSnap = 5.;
+constexpr double kMaxRoughness = 0.4; // of a line whose points move, unless it was rougher before
 
 // The points of an edge, from one end to the other
 struct Chain
@@ -527,6 +534,52 @@ private:
         _segments.resize( (std::min)(_segments.size(), count) );
     }
 };
+
+// How far the points of a line are from a smooth curve: their RMS distance to the best parabola over its chord. 0 for
+// less than 4 points, which a parabola goes through
+double
+roughnessOf(const Polyline& points)
+{
+    if (points.size() < 4) {
+        return 0.;
+    }
+    const OfxPointD& first = points.front();
+    const OfxPointD chord = {points.back().x - first.x, points.back().y - first.y};
+    const double length = std::hypot(chord.x, chord.y);
+    if ( !(length > 0.) ) {
+        return 0.;
+    }
+    std::vector<double> x; // from 0 to 1 along the chord
+    std::vector<double> rest; // the distances to the chord, then to the parabola
+    for (const OfxPointD& p : points) {
+        x.push_back( ( (p.x - first.x) * chord.x + (p.y - first.y) * chord.y ) / (length * length) );
+        rest.push_back( ( (p.y - first.y) * chord.x - (p.x - first.x) * chord.y ) / length );
+    }
+    // takes out the projection on 1, x and x^2, each made orthogonal to those before
+    std::vector<std::vector<double>> basis;
+    for (int degree = 0; degree <= 2; ++degree) {
+        std::vector<double> b;
+        for (double t : x) {
+            b.push_back( std::pow(t, degree) );
+        }
+        for (const std::vector<double>& other : basis) {
+            const double projection = std::inner_product(b.begin(), b.end(), other.begin(), 0.);
+            std::transform(b.begin(), b.end(), other.begin(), b.begin(), [projection](double v, double o) { return v - projection * o; });
+        }
+        const double norm = std::sqrt( std::inner_product(b.begin(), b.end(), b.begin(), 0.) );
+        if ( !(norm > 1e-9) ) {
+            break; // less than 3 different places: nothing is left of this power of x
+        }
+        for (double& v : b) {
+            v /= norm;
+        }
+        const double projection = std::inner_product(rest.begin(), rest.end(), b.begin(), 0.);
+        std::transform(rest.begin(), rest.end(), b.begin(), rest.begin(), [projection](double v, double o) { return v - projection * o; });
+        basis.push_back( std::move(b) );
+    }
+
+    return std::sqrt( std::inner_product(rest.begin(), rest.end(), rest.begin(), 0.) / static_cast<double>( rest.size() ) );
+}
 } // namespace
 
 std::vector<EdgeDetector::Curve>
@@ -570,6 +623,51 @@ keepLongEdges(const OfxRectD& format,
         kept.push_back( std::move( (*edges)[l.second] ) );
     }
     edges->swap(kept);
+}
+
+Snap
+snapLine(const std::vector<EdgeDetector::Curve>& edges,
+         LensSolve::Polyline* points)
+{
+    // for each side that the bright part of an edge may be on: the line with its points moved, how many moved, and the sum
+    // of the distances, the largest one for a point that stays
+    struct Moves
+    {
+        Polyline points;
+        int count;
+        double distance;
+    };
+    std::array<Moves, 2> sides = { Moves{*points, 0, 0.}, Moves{*points, 0, 0.} };
+
+    for (std::size_t i = 0; i < points->size(); ++i) {
+        // the direction of the line before the moves, for all the points
+        const OfxPointD& p = (*points)[i];
+        const OfxPointD& a = (*points)[(i > 0) ? (i - 1) : 0];
+        const OfxPointD& b = (*points)[(std::min)(i + 1, points->size() - 1)];
+        const std::array<std::optional<EdgeDetector::Point>, 2> places = EdgeDetector::nearestOnNormal(edges, {p.x, p.y}, {a.y - b.y, b.x - a.x}, kMaxSnap);
+        for (std::size_t side = 0; side < 2; ++side) {
+            if (!places[side]) {
+                sides[side].distance += kMaxSnap;
+                continue;
+            }
+            const OfxPointD to = {places[side]->x, places[side]->y};
+            sides[side].distance += distanceBetween(p, to);
+            sides[side].points[i] = to;
+            ++sides[side].count;
+        }
+    }
+    const std::size_t nearer = (sides[1].distance < sides[0].distance) ? 1 : 0;
+    Moves& other = sides[1 - nearer];
+    // a few points may be too far from the nearer side, and all of them near the other one
+    const bool takesOther = (roughnessOf(sides[nearer].points) > kMaxRoughness) && (other.count > 0) && (roughnessOf(other.points) <= kMaxRoughness);
+    Moves& best = takesOther ? other : sides[nearer];
+    const double roughness = roughnessOf(best.points);
+    if ( (roughness > kMaxRoughness) && ( roughness > roughnessOf(*points) ) ) {
+        return {0, true};
+    }
+    points->swap(best.points);
+
+    return {best.count, false};
 }
 
 Result

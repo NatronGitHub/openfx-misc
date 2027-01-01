@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -722,6 +723,123 @@ testLongEdges()
     check(all.size() == 1 && all[0].points.size() == 401, "the longest ones first");
 }
 
+// Snap to Edge, one line at a time
+void
+testSnapLine()
+{
+    const int kWidth = 600;
+    const int kHeight = 200;
+    const auto edgesOf = [&](const std::function<double(double x, double y)>& value) {
+        std::vector<float> pixels;
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                double sum = 0.; // over the pixel
+                for (int s = 0; s < 64; ++s) {
+                    sum += value(x + (s % 8 + 0.5) / 8., y + (s / 8 + 0.5) / 8.);
+                }
+                pixels.push_back( static_cast<float>(sum / 64.) );
+            }
+        }
+
+        return LensFindLines::findEdges({pixels.data(), kWidth, kHeight, kWidth}, kSensitivity);
+    };
+    const auto middle = [](double x) { return 100. + 0.05 * (x - 300.) + 1e-4 * (x - 300.) * (x - 300.); };
+    Noise noise(5);
+    const auto clicked = [&] {
+        LensSolve::Polyline points;
+        for (int i = 0; i < 7; ++i) {
+            const double x = 60. + 80. * i;
+            points.push_back({x + noise(1.), middle(x) + noise(1.)});
+        }
+
+        return points;
+    };
+
+    // along the middle of a bar: the points go to the same side, whichever is nearer to each. A point that is more than 5
+    // pixels away from that side stays, and so does its line if that makes it less smooth: one line or so for a narrow bar,
+    // and more for a wide one
+    for (int thickness = 3; thickness <= 8; ++thickness) {
+        const std::vector<Curve> edges = edgesOf([&](double x, double y) { return (std::fabs( y - middle(x) ) < 0.5 * thickness) ? 0.2 : 0.8; });
+        int onBothSides = 0;
+        int moved = 0;
+        for (int draw = 0; draw < 20; ++draw) {
+            const LensSolve::Polyline before = clicked();
+            LensSolve::Polyline points = before;
+            moved += LensFindLines::snapLine(edges, &points).moved;
+            bool above = false;
+            bool below = false;
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                if (points[i].y != before[i].y) {
+                    (( points[i].y > middle(points[i].x) ) ? above : below) = true;
+                }
+            }
+            onBothSides += above && below;
+        }
+        const std::string id = "snap: a bar of " + std::to_string(thickness) + " pixels: ";
+        check( onBothSides == 0, id + std::to_string(onBothSides) + " lines go to both sides" );
+        check( moved >= ( (thickness <= 5) ? 130 : 40 ), id + std::to_string(moved) + " points moved" );
+    }
+
+    // along a bar of 6 pixels, nearer to its upper side, but with a point that is too far from that side: all go to the lower one
+    {
+        const std::vector<Curve> edges = edgesOf([&](double x, double y) { return (std::fabs( y - middle(x) ) < 3.) ? 0.2 : 0.8; });
+        LensSolve::Polyline points;
+        for (int i = 0; i < 7; ++i) {
+            const double x = 60. + 80. * i;
+            points.push_back({x, middle(x) + ( (i == 3) ? -2.5 : 0.8 )});
+        }
+        const LensFindLines::Snap snap = LensFindLines::snapLine(edges, &points);
+        check(snap.moved == 7 && std::all_of(points.begin(), points.end(), [&](const OfxPointD& p) { return std::fabs(p.y - middle(p.x) + 3.) < 0.1; }),
+              "snap: the farther side of a bar, when the nearer one is out of reach of a point: " + std::to_string(snap.moved));
+    }
+
+    // along a bar of 4 pixels, both sides are within reach of all the points: they go to the nearer one
+    for (const double side : {-1., 1.}) {
+        const std::vector<Curve> edges = edgesOf([&](double x, double y) { return (std::fabs( y - middle(x) ) < 2.) ? 0.2 : 0.8; });
+        LensSolve::Polyline points;
+        for (int i = 0; i < 7; ++i) {
+            const double x = 60. + 80. * i;
+            points.push_back({x, middle(x) + 0.5 * side});
+        }
+        const LensFindLines::Snap snap = LensFindLines::snapLine(edges, &points);
+        check(snap.moved == 7 && std::all_of(points.begin(), points.end(), [&](const OfxPointD& p) { return std::fabs(p.y - middle(p.x) - 2. * side) < 0.1; }),
+              "snap: the nearer side of a bar, " + std::to_string(side) + ": " + std::to_string(snap.moved));
+    }
+
+    // an edge whose bright side changes halfway: the points of the other half stay
+    {
+        const std::vector<Curve> edges = edgesOf([&](double x, double y) { return ( y < middle(x) ) ? 0.5 : ( (x < 340.) ? 0.9 : 0.1 ); });
+        const LensSolve::Polyline before = clicked();
+        LensSolve::Polyline points = before;
+        const LensFindLines::Snap snap = LensFindLines::snapLine(edges, &points);
+        check(snap.moved == 4 && points[5].x == before[5].x && points[5].y == before[5].y, "snap: the longer part of an edge that changes: " + std::to_string(snap.moved));
+    }
+
+    // steps of 7 pixels, as separate windows make: the line would be less smooth, and stays
+    {
+        const std::vector<Curve> edges = edgesOf([&](double x, double y) { return ( y < 100. + ( (static_cast<int>( (x + 60.) / 80. ) % 2 == 0) ? 3.5 : -3.5 ) ) ? 0.2 : 0.8; });
+        LensSolve::Polyline points;
+        for (int i = 0; i < 7; ++i) {
+            points.push_back({60. + 80. * i, 100. + 0.2 * (i % 2)});
+        }
+        const LensSolve::Polyline before = points;
+        const LensFindLines::Snap snap = LensFindLines::snapLine(edges, &points);
+        check(snap.isLeft && snap.moved == 0 && std::equal(points.begin(), points.end(), before.begin(), [](const OfxPointD& a, const OfxPointD& b) { return a.x == b.x && a.y == b.y; }),
+              "snap: a line that would be less smooth stays");
+        points.resize(3);
+        check(LensFindLines::snapLine(edges, &points).moved == 3, "snap: a line of 3 points is always smooth");
+    }
+
+    // points at the same place
+    const std::vector<Curve> flat = { {{{0., 100.}, {600., 100.}}, false} };
+    LensSolve::Polyline same(5, {300., 101.});
+    check(LensFindLines::snapLine(flat, &same).moved == 0 && same[0].y == 101., "snap: a line without a direction");
+    LensSolve::Polyline pairs = { {100., 101.}, {100., 101.}, {500., 102.}, {500., 102.} };
+    check(LensFindLines::snapLine(flat, &pairs).isLeft && pairs[1].y == 101., "snap: points by pairs, whose ends have no direction and stay");
+    LensSolve::Polyline none;
+    check(LensFindLines::snapLine(flat, &none).moved == 0, "snap: no point");
+}
+
 void
 testLimits()
 {
@@ -803,6 +921,7 @@ main(int argc,
     testBars();
     testStripes();
     testLongEdges();
+    testSnapLine();
     testLimits();
 
     return SxCheck::summary("functional_lensdistortion_findlines");

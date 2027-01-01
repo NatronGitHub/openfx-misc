@@ -30,12 +30,14 @@
 // values measured, and --time only times two large images.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -790,6 +792,50 @@ testScale()
 }
 
 void
+testNearestOnNormal()
+{
+    // a dark to bright edge of slope 1/4, and a bright to dark one 4 pixels away along its normal: the sides of a bar
+    const double kX = 40.;
+    const auto edge = [&](double y) { return kX + 0.25 * (y - 24.); };
+    const Image image = makeImage(96, 48, [&](int x, int y) {
+            const double d = (x + 0.5 - edge(y + 0.5)) * std::cos( std::atan(0.25) );
+
+            return 100. * normalCdf(d / 0.5) - 100. * normalCdf( (d - 4.) / 0.5 );
+        });
+    const std::vector<Curve> curves = detect( image.view(), makeOptions(1., 5., 20.) );
+    check(curves.size() == 2, "snap: two edges");
+    const double kWidth = 4. * std::sqrt(1. + 0.25 * 0.25); // of the bar, along x
+    for (int y = 8; y < 40; y += 4) {
+        const Point clicked = {edge(y + 0.3) + 1.2, y + 0.3};
+        const auto places = nearestOnNormal(curves, clicked, {10., 0.}, 4.);
+        check(places[0] && isClose(places[0]->x, edge(clicked.y), 0.08) && places[0]->y == clicked.y, "snap: the side that is bright on the right");
+        check(places[1] && isClose(places[1]->x, edge(clicked.y) + kWidth, 0.08) && places[1]->y == clicked.y, "snap: the side that is bright on the left");
+        const auto turned = nearestOnNormal(curves, clicked, {-10., 0.}, 4.);
+        check(turned[0] && turned[1] && turned[0]->x == places[1]->x && turned[1]->x == places[0]->x, "snap: the opposite normal exchanges them");
+        // along the normal of the edge
+        const auto across = nearestOnNormal(curves, clicked, {4., -1.}, 4.);
+        check(across[0] && isClose(across[0]->x, edge(across[0]->y), 0.08) && isClose( (across[0]->x - clicked.x) + 4. * (across[0]->y - clicked.y), 0., 1e-9 ),
+              "snap: on the edge, along its normal");
+        const auto within = nearestOnNormal(curves, clicked, {1., 0.}, 2.);
+        check(within[0] && !within[1], "snap: the other edge is too far");
+        const auto follows = nearestOnNormal(curves, clicked, {0., 1.}, 50.);
+        check(!follows[0] && !follows[1], "snap: not to an edge across the line");
+    }
+    const auto isNone = [](const std::array<std::optional<Point>, 2>& places) { return !places[0] && !places[1]; };
+    check(isNone( nearestOnNormal(curves, {40., 24.}, {0., 0.}, 6.) ), "snap: no normal");
+    check(isNone( nearestOnNormal(curves, {40., 24.}, {kNaN, 1.}, 6.) ), "snap: NaN normal");
+    check(isNone( nearestOnNormal(curves, {kNaN, 24.}, {1., 0.}, 6.) ), "snap: NaN point");
+    check(isNone( nearestOnNormal({}, {40., 24.}, {1., 0.}, 6.) ), "snap: no curve");
+    // the nearest of two edges with the same bright side, and the segment that closes a curve
+    const std::vector<Curve> two = { {{{3., -1.}, {3., 1.}}, false}, {{{-2., -1.}, {-2., 1.}}, false} };
+    const auto nearest = nearestOnNormal(two, {0., 0.}, {1., 0.}, 5.);
+    check(!nearest[0] && nearest[1] && isClose(nearest[1]->x, -2., 1e-12), "snap: the nearest one");
+    const std::vector<Curve> square = { {{{0., 0.}, {0., 1.}, {1., 1.}, {1., 0.}}, true} };
+    const auto closing = nearestOnNormal(square, {0.5, -0.25}, {0., 2.}, 0.5);
+    check(!closing[0] && closing[1] && isClose(closing[1]->y, 0., 1e-12), "snap: the segment that closes a curve");
+}
+
+void
 printTimes()
 {
     const std::pair<int, int> sizes[] = {{1920, 1080}, {4096, 2160}};
@@ -838,6 +884,7 @@ main(int argc,
     testBorders();
     testNotFinite();
     testScale();
+    testNearestOnNormal();
 
     return SxCheck::summary("functional_lensdistortion_edges");
 }

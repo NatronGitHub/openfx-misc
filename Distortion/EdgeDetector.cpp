@@ -468,4 +468,43 @@ detect(const ImageView& image,
 
     return followLinks(finder.points, links, options);
 }
+
+std::array<std::optional<Point>, 2>
+nearestOnNormal(const std::vector<Curve>& curves,
+                const Point& point,
+                const Point& normal,
+                double maxDistance)
+{
+    std::array<std::optional<Point>, 2> places;
+    const double length = std::hypot(normal.x, normal.y);
+    if ( !(length > 0.) || !std::isfinite(length) ) {
+        return places;
+    }
+    const Vector n = {normal.x / length, normal.y / length};
+    const auto along = [&](const Point& p) { return dot(n, {p.x - point.x, p.y - point.y}); };
+    const auto across = [&](const Point& p) { return dot({n.y, -n.x}, {p.x - point.x, p.y - point.y}); };
+    std::array<double, 2> nearest = {maxDistance, maxDistance};
+    for (const Curve& curve : curves) {
+        const std::size_t count = curve.points.size();
+        for (std::size_t i = curve.closed ? 0 : 1; i < count; ++i) {
+            const Point& a = curve.points[(i == 0) ? (count - 1) : (i - 1)];
+            const Point& b = curve.points[i];
+            const double acrossA = across(a);
+            const double acrossB = across(b);
+            const double width = acrossB - acrossA;
+            const double height = along(b) - along(a);
+            if ( (acrossA * acrossB > 0.) || (width == 0.) || ( std::abs(height) > std::abs(width) ) ) {
+                continue;
+            }
+            const std::size_t side = (width > 0.) ? 0 : 1; // the bright side is on the left of the curve
+            const double distance = along(a) - height * acrossA / width;
+            if (std::abs(distance) <= nearest[side]) {
+                nearest[side] = std::abs(distance);
+                places[side] = Point{point.x + distance * n.x, point.y + distance * n.y};
+            }
+        }
+    }
+
+    return places;
+}
 } // namespace EdgeDetector
