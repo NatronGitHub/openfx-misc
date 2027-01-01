@@ -1250,7 +1250,7 @@ rm -f tplprobe.log tplprobe.json
 # that the entry is updated when the bug is fixed. A "debug:" known bug (a
 # failed assertion) is only expected in debug builds. An "error:" entry is not
 # a bug but an expected error (e.g. parameters that the plug-in refuses): it is
-# checked in the same way, and its render passes ("ok", an expected error).
+# checked in the same way, and its render passes ("ok", an expected error), unless hostDemo crashed.
 
 # The functions that the files of rendertest.d use.
 # _tile_renders NAME ID PARAMS TILES [masked]: the tile renders, against the full render
@@ -1566,6 +1566,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             continue
         fi
         rm -f out.* report.json
+        status=0
         # $args is split into words on purpose
         # shellcheck disable=SC2086
         t0=$(date +%s)
@@ -1593,6 +1594,9 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             if [ $ok = 1 ]; then
                 result="$result (expected error \"$bug\" not raised)"
                 ok=0
+            elif [ "$status" -gt 1 ]; then
+                # (hostDemo's status for an error is 1: this is a crash or a timeout, maybe after the message)
+                result="$result (expected error \"$bug\", but hostDemo crashed or was killed)"
             elif { echo "$result"; cat run.log; } | grep -E -e "$bugmsg" > /dev/null; then
                 printf 'ok    %-26s expected error: %s\n' "$name" "$bug"
                 continue
