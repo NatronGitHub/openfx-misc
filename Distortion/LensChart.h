@@ -18,7 +18,8 @@
  * ***** END LICENSE BLOCK ***** */
 
 /*
- * The chart detector of LensDistortion's analysis: finds a filmed checkerboard, and gives its rows, columns and diagonals, which are straight in the scene, as lines for the solver (LensSolve.h). No host call
+ * The chart detector of LensDistortion's analysis: finds a filmed checkerboard or dot chart, and gives its rows,
+ * columns and diagonals, which are straight in the scene, as lines for the solver (LensSolve.h). No host call
  * (tests/lensdistortion/functional).
  */
 
@@ -46,6 +47,7 @@ struct ImageView
 enum class Type
 {
     eCheckerboard, // the points are the corners where four squares meet
+    eDots, // their centers; dark on light or light on dark
 };
 
 struct Options

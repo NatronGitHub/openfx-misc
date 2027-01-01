@@ -88,10 +88,11 @@ struct Scene
     Values lens = {-0.12, 0.02, 0., 0.};
     Homography view = kFacing;
     double spacing = 80.; // in pixels, before the lens and the view
+    double size = 0.; // the radius of the dots, relative to the spacing; 0: usual ones
     int columns = 0, rows = 0; // the chart's squares, centered; 0: it has no end
     bool clutter = false; // around a chart that has an end: patches of random brightness, like a rotated checkerboard
     double dark = 0.1, light = 0.9;
-    bool inverted = false; // the other squares are dark
+    bool inverted = false; // light marks; for a checkerboard, the other squares
     double shade = 0.; // the light falls by this share from the left to the right
     double blur = 1., noise = 0.01; // standard deviations, in pixels and in the values of the image
     std::vector<std::array<double, 4>> covers; // things in front: x1, y1, x2, y2, in pixels
@@ -101,6 +102,12 @@ OfxRectD
 formatOf(const Scene& s)
 {
     return {0., 0., static_cast<double>(s.width), static_cast<double>(s.height)};
+}
+
+double
+sizeOf(const Scene& s)
+{
+    return (s.size > 0.) ? s.size : 0.25;
 }
 
 struct Picture
@@ -171,6 +178,8 @@ double
 chartValue(const Scene& s,
            const OfxPointD& p)
 {
+    const double size = sizeOf(s);
+
     if ( s.columns > 0 && (std::fabs(p.x) > s.columns / 2. || std::fabs(p.y) > s.rows / 2.) ) {
         if (!s.clutter) {
             return 0.5;
@@ -179,9 +188,24 @@ chartValue(const Scene& s,
 
         return std::fabs( std::fmod(43758.5453 * std::sin(12.9898 * a + 78.233 * b), 1.) );
     }
-    // the corners are at integers
+    // the corners of a checkerboard are at integers, and the other marks too
     const double x = p.x + s.columns / 2., y = p.y + s.rows / 2.;
-    const bool dark = std::fmod(std::fabs( std::floor(x) + std::floor(y) ), 2.) == 0.;
+    double fx = x - std::round(x), fy = y - std::round(y);
+    if (s.columns > 0 && s.type != Type::eCheckerboard) {
+        // no mark on the sides
+        if ( (std::min)( std::round(x), std::round(y) ) < 1. || std::round(x) > s.columns - 1. || std::round(y) > s.rows - 1. ) {
+            return s.inverted ? s.dark : s.light;
+        }
+    }
+    bool dark = false;
+    switch (s.type) {
+    case Type::eCheckerboard:
+        dark = std::fmod(std::fabs( std::floor(x) + std::floor(y) ), 2.) == 0.;
+        break;
+    case Type::eDots:
+        dark = fx * fx + fy * fy < size * size;
+        break;
+    }
 
     return (dark != s.inverted) ? s.dark : s.light;
 }
@@ -245,10 +269,12 @@ truePoints(const Scene& s)
     const std::unique_ptr<DistortionModel> lens = newModel( s.lens, formatOf(s) );
     const double half = s.width / 2.;
     std::vector<TruePoint> points;
+    // the corners of a checkerboard, and the dots
     const int nx = s.columns > 0 ? s.columns : 400, ny = s.columns > 0 ? s.rows : 400;
     const double x0 = nx / 2., y0 = ny / 2.;
-    for (int r = 0; r <= ny; ++r) {
-        for (int c = 0; c <= nx; ++c) {
+    const int first = (s.type == Type::eCheckerboard) ? 0 : 1;
+    for (int r = first; r <= ny - first; ++r) {
+        for (int c = first; c <= nx - first; ++c) {
             const double scale = s.spacing / half;
             const OfxPointD p = {(c - x0) * scale, (r - y0) * scale};
             if (s.view[6] * p.x + s.view[7] * p.y + s.view[8] <= 0.) {
@@ -266,8 +292,9 @@ truePoints(const Scene& s)
                 continue; // beyond what the lens sees
             }
             // on the sides of a board, what is around it may or may not make a corner
-            const bool side = s.columns > 0 && ( (std::min)(c, r) == 0 || c == nx || r == ny );
-            const double margin = (std::max)(12., 0.25 * s.spacing);
+            const bool side = s.type != Type::eDots && s.columns > 0 &&
+                              ( (std::min)(c, r) == first || c == nx - first || r == ny - first );
+            const double margin = (std::max)( 12., (s.type == Type::eDots ? 2. * sizeOf(s) : 0.25) * s.spacing );
             bool expected = !side && d.x > margin && d.y > margin && d.x < s.width - margin && d.y < s.height - margin;
             const double away = (std::max)(margin, 0.5 * s.spacing);
             for (const auto& k : s.covers) {
@@ -418,9 +445,10 @@ struct TypeName
     Type type;
     const char* name;
 };
-const TypeName kTypes[] = {{Type::eCheckerboard, "checkerboard"}};
+const TypeName kTypes[] = {{Type::eCheckerboard, "checkerboard"}, {Type::eDots, "dots"}};
 
-// The same scenes with each type of chart
+// The same scenes with each type of chart. The center of a dot isn't quite the center of its image, which a lens or a
+// perspective bends, so its error grows with them
 void
 testScenes()
 {
@@ -428,29 +456,29 @@ testScenes()
     {
         const char* name;
         std::function<void(Scene*)> change;
-        Bounds bounds[1]; // by type
+        Bounds bounds[2]; // by type
     } cases[] = {
         {"plain", [](Scene*) {},
-         {{0.04, 0.2, 0.01}}},
+         {{0.04, 0.2, 0.01}, {0.07, 0.15, 0.03}}},
         {"blurred by 2 px, noise of 0.05", [](Scene* s) { s->blur = 2.; s->noise = 0.05; },
-         {{0.09, 0.3, 0.03}}},
+         {{0.09, 0.3, 0.03}, {0.08, 0.25, 0.04}}},
         {"tilted, lens off center", [](Scene* s) { s->view = kTilted; s->lens = kOffCenter; },
-         {{0.03, 0.15, 0.01}}},
+         {{0.03, 0.15, 0.01}, {0.11, 0.2, 0.04}}},
         {"strong barrel", [](Scene* s) { s->lens = {-0.35, 0.05, 0., 0.}; },
-         {{0.03, 0.2, 0.02}}},
+         {{0.03, 0.2, 0.02}, {0.13, 0.25, 0.12}}},
         {"pincushion", [](Scene* s) { s->lens = {0.1, 0.03, 0., 0.}; },
-         {{0.04, 0.25, 0.015}}},
+         {{0.04, 0.25, 0.015}, {0.13, 0.7, 0.15}}},
         {"inverted, darker to the right by 70 percent", [](Scene* s) { s->inverted = true; s->shade = 0.7; },
-         {{0.05, 0.25, 0.015}}},
+         {{0.05, 0.25, 0.015}, {0.15, 0.35, 0.04}}},
         {"partly covered", [](Scene* s) { s->covers = {{{700., 300., 1100., 700.}}, {{100., 900., 1000., 940.}}}; },
-         {{0.04, 0.2, 0.015}}},
+         {{0.04, 0.2, 0.015}, {0.07, 1., 0.05}}},
         {"squeezed by 2", [](Scene* s) { s->view = {0.5, 0., 0., 0., 1., 0., 0., 0., 1.}; },
-         {{0.04, 0.2, 0.015}}},
+         {{0.04, 0.2, 0.015}, {0.06, 0.25, 0.02}}},
         {"neighbors at 20 px", [](Scene* s) { s->width = 960; s->height = 540; s->spacing = 20.; },
-         {{0.05, 0.3, 0.02}}},
+         {{0.05, 0.3, 0.02}, {0.03, 0.15, 0.01}}},
     };
 
-    for (std::size_t t = 0; t < 1; ++t) {
+    for (std::size_t t = 0; t < 2; ++t) {
         for (const auto& c : cases) {
             Scene s;
             s.type = kTypes[t].type;
@@ -545,6 +573,7 @@ testRandomScenes()
             s.width = 960;
             s.height = 540;
             s.spacing = random(30., 80.);
+            s.size = random(0.15, 0.35);
             s.lens = {random(-0.35, 0.1), 0.03, random(-0.06, 0.06), random(-0.06, 0.06)};
             const double angle = random(-OFXS_PI, OFXS_PI), scale = random(0.8, 1.2);
             s.view = {scale * std::cos(angle), -scale * std::sin(angle), random(-0.2, 0.2),

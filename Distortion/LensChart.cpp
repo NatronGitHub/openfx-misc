@@ -21,7 +21,7 @@
  * The chart detector of LensDistortion's analysis (LensChart.h).
  *
  * At each of a few scales, the image is smoothed, and the marks (the points of the chart) are the extrema of the
- * determinant of its Hessian: negative at the corner of a checkerboard, a saddle. A mark must then look like one on a circle around it (an idea of S. Bennett and J. Lasenby,
+ * determinant of its Hessian: negative at the corner of a checkerboard, a saddle, and positive at a dot. A mark must then look like one on a circle around it (an idea of S. Bennett and J. Lasenby,
  * "ChESS - Quick and robust detection of chess-board features", 2014, https://doi.org/10.1016/j.cviu.2013.10.008).
  *
  * The chart grows from a mark and its four neighbors, each new mark being near where its neighbors predict it
@@ -50,12 +50,12 @@ namespace {
 // Gaussian that smooths it
 constexpr double kMaxSigma = 6.; // an image is reduced so that sigma is less
 constexpr int kCircleSamples = 48;
-constexpr double kCircleRadius = 2.5; // around a mark, relative to sigma
 constexpr double kMinSector = 30.; // between two edges around a mark, in degrees
 constexpr double kMaxBend = 20.; // of an edge at a mark, in degrees
 constexpr double kMaxLinkAngle = 15.; // between the direction of an edge at a mark and the next mark, in degrees
 constexpr double kMinLink = 1.2; // from a mark to the next, relative to the radius of their circles
 constexpr double kMinContrast = 0.3; // of an edge between two marks, relative to that around the marks
+constexpr double kMinDotContrast = 0.5; // of a dot to the nearest brightness on the circle, relative to the farthest
 constexpr std::size_t kNearest = 12; // the neighbors that are tried around the first mark
 constexpr double kMinAxisAngle = 25.; // between rows and columns, in degrees
 constexpr double kMaxOpposite = 15.; // between two opposite neighbors, in degrees
@@ -68,6 +68,20 @@ constexpr int kMinSide = 3; // rows and columns
 constexpr std::size_t kMinLinePoints = 4;
 constexpr double kMinGain = 1.1; // in points, to prefer another scale to the first ones
 constexpr int kMaxDiagonals = 8; // in each direction
+
+// The radii of the circles around a mark that are tried, relative to sigma, the smallest first
+std::vector<double>
+circles(Type type)
+{
+    switch (type) {
+    case Type::eCheckerboard:
+        break;
+    case Type::eDots:
+        return {1.5, 2., 2.5, 3., 4.};
+    }
+
+    return {2.5};
+}
 
 constexpr double
 radians(double degrees)
@@ -275,10 +289,12 @@ largestBlock(std::set<Place> cells)
 struct Mark
 {
     OfxPointD position;
-    double contrast; // the range of the image on the circle around it
-    // The directions of the edges that leave the mark, counterclockwise
+    bool dark; // a dot darker than what is around; for a checkerboard, always true
+    double radius; // of the circle around it where it looks like a mark
+    double contrast; // the range of the image on the circle around it, and for a dot, in its center too
+    // For a checkerboard, the directions of the edges that leave the mark, counterclockwise
     std::array<double, 4> directions;
-    bool bright; // whether the sector from the first direction to the second is the bright one
+    bool bright; // for a checkerboard, whether the sector from the first direction to the second is the bright one
 };
 
 // The search at one scale
@@ -287,10 +303,12 @@ class Detector
 public:
     // spacing is the smallest distance between marks, or 0
     Detector(const ImageView& image,
+             Type type,
              double sensitivity,
              double spacing,
              double sigma)
-        : _factor( (std::max)( 1, static_cast<int>(std::floor(2. * sigma / kMaxSigma)) ) )
+        : _type(type)
+        , _factor( (std::max)( 1, static_cast<int>(std::floor(2. * sigma / kMaxSigma)) ) )
         , _sigma(sigma / _factor)
         , _spacing(spacing / _factor)
         , _image( smoothed(reduced(image, _factor), _sigma) )
@@ -315,6 +333,8 @@ private:
     std::vector<Extremum> findExtrema() const;
     bool locate(const Extremum& e, Mark* mark) const;
     Circle circle(const OfxPointD& center, double radius) const;
+    bool measureCircle(Mark* mark) const;
+    bool measureDot(const Circle& v, Mark* mark) const;
     static bool measureCorner(const Circle& v, Mark* mark);
     static bool oppositePairs(const std::array<double, 4>& directions);
     bool linked(const Mark& a, const Mark& b) const;
@@ -323,6 +343,7 @@ private:
     Places grow(int first, const OfxPointD& u, const OfxPointD& v) const;
     Places completeCells(const Places& places) const;
 
+    Type _type;
     int _factor; // of the reduced image
     double _sigma;
     double _spacing;
@@ -339,23 +360,28 @@ std::vector<Detector::Extremum>
 Detector::findExtrema() const
 {
     const int w = _image.width, h = _image.height;
-    // positive at a saddle
+    // positive at a saddle, or for dots, at a minimum (a dark mark), and negative at a maximum
     Image response(w, h);
     const double s4 = _sigma * _sigma * _sigma * _sigma;
     for (int y = 1; y < h - 1; ++y) {
         float* const o = response.row(y);
         for (int x = 1; x < w - 1; ++x) {
-            o[x] = static_cast<float>( (std::max)(-s4 * Derivatives(_image, x, y).determinant(), 0.) );
+            const Derivatives d(_image, x, y);
+            const double det = s4 * d.determinant();
+            o[x] = static_cast<float>(_type == Type::eCheckerboard ? (std::max)(-det, 0.) :
+                                      (det > 0.) ? (d.xx + d.yy > 0. ? det : -det) : 0.);
         }
     }
 
     std::vector<Extremum> extrema;
-    const int margin = static_cast<int>( std::ceil(kCircleRadius * _sigma) ) + 1;
+    const int margin = static_cast<int>( std::ceil(circles(_type).front() * _sigma) ) + 1;
     const int r = (std::max)( static_cast<int>( std::lround(_sigma) ), static_cast<int>( (std::min)(_spacing / 2., 1e4) ) );
     for (int y = margin; y < h - margin; ++y) {
         for (int x = margin; x < w - margin; ++x) {
             const float v = response.row(y)[x];
-            if ( !(v > 0.f) || !(v > response.row(y)[x - 1]) || !(v >= response.row(y)[x + 1]) ) {
+            const float sign = v > 0.f ? 1.f : -1.f;
+            if ( !(v != 0.f) ||
+                 !(sign * v > sign * response.row(y)[x - 1]) || !(sign * v >= sign * response.row(y)[x + 1]) ) {
                 continue;
             }
             bool largest = true;
@@ -364,11 +390,11 @@ Detector::findExtrema() const
                 for (int i = (std::max)(x - r, 0); largest && i <= (std::min)(x + r, w - 1); ++i) {
                     // of two equal ones, the first
                     const bool before = (j < y) || (j == y && i < x);
-                    largest = before ? v > o[i] : v >= o[i];
+                    largest = before ? sign * v > sign * o[i] : sign * v >= sign * o[i];
                 }
             }
             if (largest) {
-                extrema.push_back({x, y, v});
+                extrema.push_back({x, y, std::fabs(v)});
             }
         }
     }
@@ -376,7 +402,8 @@ Detector::findExtrema() const
     return extrema;
 }
 
-// Goes from an extremum to where the gradient of the image is zero, by Newton's method on the local quadratics. False if that isn't near, or isn't a saddle
+// Goes from an extremum to where the gradient of the image is zero, by Newton's method on the local quadratics. False if that isn't near, or isn't a saddle, a minimum or a maximum
+// as expected
 bool
 Detector::locate(const Extremum& e,
                  Mark* mark) const
@@ -388,11 +415,12 @@ Detector::locate(const Extremum& e,
         const double det = d.determinant();
         const double dx = (d.xy * d.gy - d.yy * d.gx) / det;
         const double dy = (d.xy * d.gx - d.xx * d.gy) / det;
-        if ( det > 0. || !(std::fabs(dx) <= reach && std::fabs(dy) <= reach) ) {
+        if ( (det > 0.) == (_type == Type::eCheckerboard) || !(std::fabs(dx) <= reach && std::fabs(dy) <= reach) ) {
             return false;
         }
         if (std::fabs(dx) <= 0.75 && std::fabs(dy) <= 0.75) {
             mark->position = {x + 0.5 + dx, y + 0.5 + dy};
+            mark->dark = _type == Type::eCheckerboard || d.xx + d.yy > 0.;
 
             return true;
         }
@@ -429,8 +457,7 @@ Detector::findMarks(double sensitivity)
     for (const Extremum& e : extrema) {
         Mark mark = {};
         // two extrema may lead to the same mark
-        if ( e.size >= threshold && locate(e, &mark) && nearestMarks(mark.position, 1, 1.).empty() &&
-             measureCorner(circle(mark.position, kCircleRadius * _sigma), &mark) && oppositePairs(mark.directions) ) {
+        if ( e.size >= threshold && locate(e, &mark) && nearestMarks(mark.position, 1, 1.).empty() && measureCircle(&mark) ) {
             const std::size_t cell = static_cast<std::size_t>(mark.position.y / kCell) * _cellsX +
                                      static_cast<std::size_t>(mark.position.x / kCell);
             _cells[cell].push_back( static_cast<int>( _marks.size() ) );
@@ -450,6 +477,50 @@ Detector::circle(const OfxPointD& center,
     }
 
     return v;
+}
+
+// Whether the image looks like a mark on a circle around it, of one of a few radii: larger than the mark, and smaller
+// than the distance to the next one. For a corner, the smallest is the best; for a dot, that with the
+// most contrast, since a small circle may be inside the dot
+bool
+Detector::measureCircle(Mark* mark) const
+{
+    bool found = false;
+
+    for (double radius : circles(_type)) {
+        radius *= _sigma;
+        if ( mark->position.x < radius || mark->position.y < radius ||
+             mark->position.x > _image.width - radius || mark->position.y > _image.height - radius ) {
+            break;
+        }
+        Mark m = *mark;
+        m.radius = radius;
+        const Circle v = circle(m.position, radius);
+        const bool good = (_type == Type::eDots) ? measureDot(v, &m) :
+                          measureCorner(v, &m) && oppositePairs(m.directions);
+        if ( good && (!found || m.contrast > mark->contrast) ) {
+            *mark = m;
+            found = true;
+            if (_type != Type::eDots) {
+                break;
+            }
+        }
+    }
+
+    return found;
+}
+
+// Around a dot, there is only the background, unless something covers a part of the dot
+bool
+Detector::measureDot(const Circle& v,
+                     Mark* mark) const
+{
+    const double center = _image.at(mark->position);
+    const auto range = std::minmax_element( v.begin(), v.end() );
+    const double least = mark->dark ? *range.first - center : center - *range.second;
+    mark->contrast = mark->dark ? *range.second - center : center - *range.first;
+
+    return least > kMinDotContrast * mark->contrast;
 }
 
 // On a circle around the corner of a checkerboard, the image crosses the middle of its range four times, where the
@@ -500,8 +571,9 @@ Detector::oppositePairs(const std::array<double, 4>& directions)
     return true;
 }
 
-// Whether the image shows that the marks are neighbors: the edge between them, and its
-// directions at both ends. Marks that are two apart fail: the edge changes sign between them
+// Whether the image shows that the marks are neighbors: what is between them, and for a checkerboard, the
+// directions of the edges at both ends. Marks that are two apart fail: the edge changes sign between them, or there is
+// another dot
 bool
 Detector::linked(const Mark& a,
                  const Mark& b) const
@@ -509,9 +581,20 @@ Detector::linked(const Mark& a,
     const OfxPointD ab = b.position - a.position;
     const double l = length(ab);
 
-    if ( !(l > 0.8 * _spacing) || !(l > kMinLink * kCircleRadius * _sigma) ) {
+    if ( a.dark != b.dark || !(l > 0.8 * _spacing) || !(l > kMinLink * (std::max)(a.radius, b.radius)) ) {
         return false;
     }
+    if (_type == Type::eDots) {
+        const double small = (std::min)(a.contrast, b.contrast), large = (std::max)(a.contrast, b.contrast);
+        const double sign = a.dark ? 1. : -1.;
+        const double middle = _image.at(a.position + 0.5 * ab);
+        const double da = sign * ( middle - _image.at(a.position) ), db = sign * ( middle - _image.at(b.position) );
+
+        // the circles must be out of the dots, in the background that is between them too
+        return small > large / 3. && da > 0. && db > 0. &&
+               a.contrast > kMinDotContrast * da && b.contrast > kMinDotContrast * db;
+    }
+
     const double angle = angleOf(ab);
     const auto nearest = [](const Mark& m, double direction) {
         std::size_t best = 0;
@@ -621,7 +704,9 @@ Detector::firstAxes(int mark,
             *u = axes[0];
             *v = axes[i];
 
-            return true;
+            // nothing between dots tells a side of a cell from its diagonal, which is longer: at the sides of the
+            // chart, only the diagonal may have neighbors on both sides
+            return _type != Type::eDots || (std::min)( length(*u + *v), length(*u - *v) ) > 0.95 * length(*v);
         }
     }
 
@@ -748,10 +833,18 @@ Detector::largestChart() const
 
 // The Gaussian that finds a mark best, with neighbors at this distance
 double
-bestSigma(double spacing)
+bestSigma(Type type,
+          double spacing)
 {
-    // the noise of the position doesn't depend on it, and its bias where the edges are curved grows with it
-    return (std::min)( (std::max)(0.1 * spacing, 1.5), 3. );
+    switch (type) {
+    case Type::eCheckerboard:
+        // the noise of the position doesn't depend on it, and its bias where the edges are curved grows with it
+        return (std::min)( (std::max)(0.1 * spacing, 1.5), 3. );
+    case Type::eDots:
+        break;
+    }
+
+    return (std::max)(0.175 * spacing, 1.);
 }
 
 // Moves the position to where the gradient of the image smoothed by a Gaussian is zero, by Newton's method, with the
@@ -814,6 +907,7 @@ refinePosition(const ImageView& image,
 // Finds the positions again in the whole image, at the best scale for the distance of each mark to its neighbors
 Positions
 refined(const ImageView& image,
+        Type type,
         const Positions& positions)
 {
     Positions result;
@@ -828,7 +922,7 @@ refined(const ImageView& image,
             }
         }
         OfxPointD position = p.second;
-        if ( refinePosition(image, bestSigma(spacing), &position) ) {
+        if ( refinePosition(image, bestSigma(type, spacing), &position) ) {
             result[p.first] = position;
         }
     }
@@ -1064,21 +1158,23 @@ detect(const ImageView& image,
     const double spacing = (options.spacing > 0.) ? options.spacing : 0.;
     std::vector<double> sigmas;
     if (spacing > 0.) {
-        sigmas = { bestSigma(spacing) };
-    } else {
+        sigmas = { bestSigma(options.type, spacing) };
+    } else if (options.type == Type::eCheckerboard) {
         sigmas = {3., 1.5, 6.};
+    } else {
+        sigmas = {3., 4.2, 6., 8.5, 12., 17., 24., 34., 48., 2.1, 1.5};
     }
     Positions found;
     for (double sigma : sigmas) {
         if ( !( sigma < (std::min)(image.width, image.height) / 6. ) ) {
             continue; // there is no room for a chart
         }
-        Positions positions = Detector(image, options.sensitivity, spacing, sigma).largestChart();
+        Positions positions = Detector(image, options.type, options.sensitivity, spacing, sigma).largestChart();
         if ( static_cast<double>( positions.size() ) > kMinGain * static_cast<double>( found.size() ) ) {
             found.swap(positions);
         }
     }
-    found = refined(image, found);
+    found = refined(image, options.type, found);
     removeStrays(&found);
     if (found.size() < kMinPoints) {
         return std::nullopt;
