@@ -581,6 +581,8 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
     if (args.isEnabledOpenCLRender || args.isEnabledMetalRender || args.isEnabledCudaRender ||
         args.isEnabledMetalTextureRender) {
         renderGPU(args);
+        // as below: the render is done, so clear the message of an earlier one
+        clearPersistentMessage();
 
         return;
     }
