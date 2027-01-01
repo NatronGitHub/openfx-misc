@@ -695,7 +695,7 @@ testStripes()
             check( lost >= (k.hasBars ? 2 * kBar : 0) && lost <= 2 * ( (k.hasBars ? kBar : k.stripe) + k.stripe + 4 ) &&
                    (k.isLevel ? picture.view.width == kWidth : picture.view.height == kHeight),
                    id + ": " + std::to_string(lost) + " pixels are left out" );
-            check(picture.x <= 0.4 * kWidth && picture.y <= 0.4 * kHeight, id + ": a side loses 40 % at most");
+            check(picture.x <= 0.4 * kWidth && picture.y <= 0.4 * kHeight, id + ": a side loses 40 percent at most");
             check(k.hasBars || calls >= 20, id + ": the search for bars asks for a cancel");
         }
         int calls = 0;
