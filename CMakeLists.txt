@@ -861,6 +861,19 @@ if(BUILD_TESTING AND BUILD_MISC)
 endif()
 
 ########################################################################
+# functional_generators_transform_* (ctest, BUILD_TESTING, OFX_BUILD_HOSTDEMO): when SectorStar shows the
+# handles of its transform (its tab in Natron, its group in the other hosts), on the host of the tests above.
+########################################################################
+if(BUILD_TESTING AND BUILD_MISC AND OFX_BUILD_HOSTDEMO)
+  ofxmisc_overlay_host_test(functional_generators_transform functional_generators_transform
+    tests/generators/functional/transform_overlay.cpp)
+  set_target_properties(functional_generators_transform PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_include_directories(functional_generators_transform PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
+    ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)
+  ofx_target_optflag(functional_generators_transform)
+endif()
+
+########################################################################
 # functional_lensdistortion_* (ctest, BUILD_TESTING): LensDistortion's analysis (tests/lensdistortion/functional). _lines,
 # _solve, _models, _overlay_geometry, _chart, _edges and _findlines: the text of its lines, its solver, the lens models that
 # it solves, the geometry of its viewer overlay, its chart detector, its edge detector and its line finder, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
