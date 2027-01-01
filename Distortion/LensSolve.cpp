@@ -45,19 +45,7 @@ constexpr double kMinNoise = 0.05; // in pixels
 constexpr double kMaxNoise = 1.;
 constexpr double kThroughCenter = 0.01; // of the larger side of the format
 
-// The undistorted position of a point, and the derivatives of undistort there
-struct Undistorted
-{
-    OfxPointD u;
-    double xx, xy, yx, yy; // d u.x / d x, d u.x / d y, d u.y / d x, d u.y / d y
-};
-
-enum class Branch
-{
-    eImage, // the one that continues the center of the image
-    eFolded, // beyond a fold or a pole, or the model has no value there
-    eFlat, // u is constant along a direction: beyond the largest angle of a fisheye projection, which clamps it
-};
+} // namespace
 
 // The branch is found by the test of the render: the determinant and the trace of the derivatives are positive
 Branch
@@ -89,6 +77,15 @@ undistortPoint(const DistortionModel& model,
     return ( (det > 0.) && (out->xx + out->yy > 0.) ) ? Branch::eImage : Branch::eFolded;
 }
 
+// The length of the gradient of n . u(d) over d: a move of 1 pixel of d moves u by up to this along n
+double
+gradientLength(const Undistorted& p,
+               const OfxPointD& n)
+{
+    return std::hypot(p.xx * n.x + p.yx * n.y, p.xy * n.x + p.yy * n.y);
+}
+
+namespace {
 // The positions where a model is checked for folds: nx by ny, over the format plus margin, relative, on each side
 struct Grid
 {
@@ -154,14 +151,6 @@ struct StraightLine
     OfxPointD n; // unit
     double offset;
 };
-
-// The length of the gradient of n . u(d) over d: a move of 1 pixel of d moves u by up to this along n
-double
-gradientLength(const Undistorted& p,
-               const OfxPointD& n)
-{
-    return std::hypot(p.xx * n.x + p.yx * n.y, p.xy * n.x + p.yy * n.y);
-}
 
 // Fits a line to the undistorted points, and appends the signed distance of each point to it, in pixels of the
 // original image, to residuals. Returns false if a point isn't on the branch of the image. A normal has no sign of its
@@ -582,6 +571,20 @@ missingPoints(std::size_t coefficients,
     }
 
     return static_cast<int>(missing);
+}
+
+std::vector<double>
+distances(const OFX::DistortionModel& model,
+          const Polyline& line)
+{
+    StraightLine straight;
+    std::vector<double> residuals;
+
+    if ( !fitLine(model, line, nullptr, &straight, &residuals) ) {
+        residuals.clear();
+    }
+
+    return residuals;
 }
 
 std::vector<double>

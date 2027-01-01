@@ -88,6 +88,31 @@ std::vector<double> lineErrors(const OFX::DistortionModel& model, const std::vec
 // Whether u is the undistorted position of d, with both on the branch of the model that continues the center of the
 // image. The numerical inverse of a model may also find a position beyond a fold
 bool isOnImageBranch(const OFX::DistortionModel& model, const OfxPointD& d, const OfxPointD& u);
+
+// What the solver measures the distances with, for LensFindLines
+
+// The undistorted position of a point, and the derivatives of undistort there
+struct Undistorted
+{
+    OfxPointD u;
+    double xx, xy, yx, yy; // d u.x / d x, d u.x / d y, d u.y / d x, d u.y / d y
+};
+
+enum class Branch
+{
+    eImage, // the one that continues the center of the image
+    eFolded, // beyond a fold or a pole, or the model has no value there
+    eFlat, // u is constant along a direction: beyond the largest angle of a fisheye projection, which clamps it
+};
+
+Branch undistortPoint(const OFX::DistortionModel& model, const OfxPointD& d, Undistorted* out);
+
+// The length of the gradient of n . u(d) over d: a move of 1 pixel of d moves u by up to this along the unit vector n
+double gradientLength(const Undistorted& p, const OfxPointD& n);
+
+// The signed distance of each point to the straight line of its polyline, in pixels of the original image; empty if a
+// point isn't on the branch of the image
+std::vector<double> distances(const OFX::DistortionModel& model, const Polyline& line);
 } // namespace LensSolve
 
 #endif // openfx_misc_Distortion_LensSolve_h
