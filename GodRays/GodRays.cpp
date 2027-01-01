@@ -155,8 +155,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.1 (not released yet, so this is fixed in place, #831): a tap whose weight is below 1e-8 isn't read
 //      (kGodRaysMinWeight). On the row and the column of a Center at a pixel's centre, taps fall on the zeros of the
 //      filter, and rounding decided whether their pixels counted, in the range of Deringing or as infinities and NaNs.
-// 2.1 (not released yet, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts (renderGPU), within a relative
-//      1e-5 of the CPU's render, but where a filter is so wide that the CPU is as fast (kGodRaysGPUMaxPixelTaps).
+// 2.1 (not released yet, #831): renders on the GPU with OpenCL, Metal and CUDA on OFX 1.5 hosts (renderGPU), within a
+//      relative 1e-5 of the CPU's render, but where a filter is so wide that the CPU is as fast (kGodRaysGPUMaxPixelTaps).
 // 2.1 (not released yet, so this is fixed in place): without an image for the source, the output is black, masked and
 //      mixed; the render read out of the bounds of the plan's tables.
 
@@ -467,7 +467,7 @@ private:
 /** @brief The plugin that does our work */
 struct GodRaysTransform; // (getInverseTransformCanonical)
 
-// The GPU APIs that a version declares and gives its instances: version 2, OpenCL and Metal if the build has them
+// The GPU APIs that a version declares and gives its instances: version 2, OpenCL, Metal and CUDA if the build has them
 // (above the cost cap of GodRaysGPU.h, it renders on the CPU); version 1 and GODRAYS_NK_COMPAT, none
 GPUApiSet
 godRaysGPUApis(unsigned int majorVersion)
@@ -478,7 +478,7 @@ godRaysGPUApis(unsigned int majorVersion)
     return GPUApiSet();
 #else
     return (majorVersion >= kPluginVersionRecursive) ?
-           ofxsGPUAvailable( GPUApiSet{ GPUApiEnum::eGPUApiOpenCL, GPUApiEnum::eGPUApiMetal } ) : GPUApiSet();
+           ofxsGPUAvailable( GPUApiSet{ GPUApiEnum::eGPUApiOpenCL, GPUApiEnum::eGPUApiMetal, GPUApiEnum::eGPUApiCUDA } ) : GPUApiSet();
 #endif
 }
 

@@ -53,6 +53,11 @@
 #   -DFFT=pocketfft|pow2|fftw3: the FFT of the CImg plugins: pocketfft
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
+#   -DOFXMISC_GPU_CUDA=ON (default OFF; not on macOS): the plug-ins that render on the GPU also
+#      render with CUDA. Needs a clang 18 or later with the NVPTX target, which compiles their
+#      kernels into PTX at build time, whatever the C++ compiler: -DSUPPORTEXT_CUDA_CLANG=<clang++>,
+#      else the C++ compiler or the clang++ on the PATH; configure fails without one. No CUDA
+#      Toolkit, at build time or at run time: the NVIDIA driver is loaded by the first CUDA render
 #   -DBUILD_TESTING=ON|OFF (the Test bundle and the functional ctests, tests/formulas and
 #      MatchGrade/tests; MatchGrade's Pitié checks need a Python 3 with NumPy, and its
 #      OpenColorIO comparisons OpenColorIO, found by its CMake package or its pkg-config file),
@@ -183,6 +188,10 @@ set(OSMESA_PATH "/opt/osmesa" CACHE PATH "USE_OSMESA: OSMesa prefix (mangled OSM
 set(LLVM_PATH "/opt/llvm" CACHE PATH "USE_OSMESA: LLVM prefix (bin/llvm-config)")
 set(OSMESA_LICENSES_DIR "" CACHE PATH "USE_OSMESA: license texts of OSMesa and LLVM, installed into Shadertoy.ofx.bundle/Contents/Resources/licenses")
 option(OSMESA_PKGCONFIG_STATIC "USE_OSMESA: link the static OSMesa with the flags of pkg-config --static (osmesa.pc's Libs.private)" OFF)
+option(OFXMISC_GPU_CUDA "The plug-ins that render on the GPU also render with CUDA (needs clang 18 or later with the NVPTX target; not on macOS)" OFF)
+if(OFXMISC_GPU_CUDA AND APPLE)
+  message(FATAL_ERROR "OFXMISC_GPU_CUDA: macOS has no CUDA (the GPU renders use Metal there)")
+endif()
 option(OFX_BUILD_HOSTDEMO "Build openfx's hostDemo test host and install it into <prefix>/bin (CI render tests)" OFF)
 
 # C++ standard: openfx's OFX_CXX_STANDARD (cmake/OpenFX.cmake), 17 by default (Natron RB-2.6,
