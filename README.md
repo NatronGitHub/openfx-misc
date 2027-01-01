@@ -473,9 +473,10 @@ If you use the Roto plugin in any other host than [Natron](http://natron.inria.f
 The latest versions of these plugins also render on the GPU, in hosts that support the GPU renders
 of OFX 1.5: BlurCImg, LaplacianCImg, SharpenCImg, SoftenCImg, ErodeBlurCImg, ErodeCImg, DilateCImg,
 Transform, TransformMasked, CornerPin, CornerPinMasked, Card3D, Reformat and GodRays. They use Metal
-on macOS, and OpenCL or CUDA on Linux and Windows; the host chooses. CUDA is a build option
-(`OFXMISC_GPU_CUDA`, see [Using CMake](#using-cmake)) that the binary downloads don't have. It needs
-an NVIDIA driver of branch 525 or later (CUDA 12.0), with a GPU of the Maxwell generation or later.
+on macOS, and OpenCL or CUDA on Linux and Windows; the host chooses. CUDA is in the binary
+downloads for Linux and for Windows x64, not in those for Windows on Arm, and it is a build option
+(`OFXMISC_GPU_CUDA`, see [Using CMake](#using-cmake)). It needs an NVIDIA driver of branch 525 or
+later (CUDA 12.0), with a GPU of the Maxwell generation or later.
 Where the parameters need the CPU, the plugin tells the host to render on the CPU; if a GPU render
 fails, the host can render again on the CPU. The result is the same within rounding, except in a few
 pixels of a motion blur, which may differ a little more (by up to about 0.001).
