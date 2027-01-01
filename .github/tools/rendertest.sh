@@ -24,14 +24,16 @@
 # instead of 20, for .github/tools/crc-compare.sh, which sets it).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
-# RENDERTEST_GPU=opencl or metal: also render each float render that passed (and has no --gpu=, --ofx14
-# or --ofx11 in its arguments: the GPU renders are OFX 1.5) with hostDemo --gpu=opencl or --gpu=metal,
-# and compare its output images with the CPU render's: each sample within a relative 1e-5 with an
-# absolute floor of 1e-6, with the same class (finite, NaN, +inf or -inf). The plug-ins that don't
+# RENDERTEST_GPU=opencl, metal or cuda: also render each float render that passed (and has no --gpu=,
+# --ofx14 or --ofx11 in its arguments: the GPU renders are OFX 1.5) with hostDemo --gpu=opencl,
+# --gpu=metal or --gpu=cuda (openfx's OFX_HOSTSUPPORT_OPENCL, _METAL and _CUDA), and compare its output
+# images with the CPU render's: each sample within a relative 1e-5 with an absolute floor of 1e-6, with
+# the same class (finite, NaN, +inf or -inf). The plug-ins that don't
 # render with that API render on the CPU there, and must give the same images too; the summary counts
 # the renders done on the GPU without a CPU retry. Fails if hostDemo has no device of that API, or if
-# fewer renders than RENDERTEST_GPU_MIN (0 by default) were done on the GPU: a GPU path that declines
-# every render falls back to the CPU, whose images compare equal.
+# fewer renders than RENDERTEST_GPU_MIN (1 by default, and at least) were done on the GPU: a GPU path
+# that declines every render falls back to the CPU, whose images compare equal. So RENDERTEST_ONLY must
+# select a float render that the GPU does.
 # RENDERTEST_KEEP=DIR (an empty or new DIR, else an error: the renders of an earlier run would
 # stay mixed in): keep each render's hostDemo --report JSON (with the CRC32 of each output frame
 # and view), the reports of its reference renders (full.json: the full render of a tile case;
@@ -1104,17 +1106,21 @@ print([k for k in r["renders"] if k["time"] == 0 and not k.get("view")][0]["outp
 # relative paths or parameter values, such as the CImgExpression expressions, with "/" and ";".
 RENDERTEST_TIMEOUT=${RENDERTEST_TIMEOUT:-300}
 case "${RENDERTEST_GPU:-}" in
-    ''|require|opencl|metal) ;;
-    *) echo "rendertest: RENDERTEST_GPU=$RENDERTEST_GPU: the values are require, opencl and metal"; exit 1 ;;
+    ''|require|opencl|metal|cuda) ;;
+    *) echo "rendertest: RENDERTEST_GPU=$RENDERTEST_GPU: the values are require, opencl, metal and cuda"; exit 1 ;;
 esac
 case "${RENDERTEST_GPU_MIN:-0}" in
     ''|*[!0-9]*) echo "rendertest: RENDERTEST_GPU_MIN=$RENDERTEST_GPU_MIN: a count of renders"; exit 1 ;;
 esac
-# the API of the GPU-vs-CPU comparisons (RENDERTEST_GPU=opencl or metal), and its key in the --report renders
+# (with a GPU API, no render on the GPU is always a failure)
+gpu_min=${RENDERTEST_GPU_MIN:-1}
+[ "$gpu_min" -ge 1 ] || gpu_min=1
+# the API of the GPU-vs-CPU comparisons (RENDERTEST_GPU=opencl, metal or cuda), and its key in the --report renders
 gpu_api='' gpu_key=''
 case "${RENDERTEST_GPU:-}" in
     opencl) gpu_api=opencl gpu_key=openCL ;;
     metal) gpu_api=metal gpu_key=metal ;;
+    cuda) gpu_api=cuda gpu_key=cuda ;;
 esac
 hostdemo() {
     local log=$1 status=0
@@ -1180,12 +1186,13 @@ else
     fi
 fi
 
-# RENDERTEST_GPU=opencl or metal: hostDemo --gpu-devices lists a device of the API under its heading (a line that
+# RENDERTEST_GPU=opencl, metal or cuda: hostDemo --gpu-devices lists a device of the API under its heading (a line that
 # starts with its number; without a device, "  (none)" and a warning)
 if [ -n "$gpu_api" ]; then
     ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-devices ) > gpudevices.log 2>&1 || true
     heading=OpenCL
     [ "$gpu_api" != metal ] || heading=Metal
+    [ "$gpu_api" != cuda ] || heading=CUDA
     if ! tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 }
               f && /^[0-9]/ { found = 1 } END { exit !found }'; then
         echo "rendertest: RENDERTEST_GPU=$gpu_api, but hostDemo has no $heading device here"
@@ -1385,7 +1392,7 @@ keep_render() {
 render_case() {
     local t=$1 n=$2
     local failed=() xfailed=() skipped=() gl_skipped=0 stoy_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
-    local gpu_rendered=0 # RENDERTEST_GPU=opencl or metal: the renders that the GPU did (gpu_compare)
+    local gpu_rendered=0 # RENDERTEST_GPU=opencl, metal or cuda: the renders that the GPU did (gpu_compare)
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     [ "$depths" != '*' ] || depths="byte short float"
     case "$bug" in debug:*) [ $debug = 1 ] && bug=${bug#debug:} || bug= ;; esac
@@ -1778,7 +1785,7 @@ if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
     exit 1
 fi
-if [ -n "$gpu_api" ] && [ "$gpu_rendered" -lt "${RENDERTEST_GPU_MIN:-0}" ]; then
-    echo "failed: --gpu=$gpu_api: $gpu_rendered renders on the GPU, fewer than RENDERTEST_GPU_MIN=$RENDERTEST_GPU_MIN"
+if [ -n "$gpu_api" ] && [ "$gpu_rendered" -lt "$gpu_min" ]; then
+    echo "failed: --gpu=$gpu_api: $gpu_rendered renders on the GPU, fewer than $gpu_min (RENDERTEST_GPU_MIN)"
     exit 1
 fi

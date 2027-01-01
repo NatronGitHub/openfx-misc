@@ -143,8 +143,8 @@ tests+=(
     "GodRays mask -0.5|net.sf.openfx.GodRays|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:16 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 scale=0.7,0.7 --frames 0"
     "GodRays 1 gamma 0, mask 1.5|net.sf.openfx.GodRays|filter|float|mean=0.0635,0.146,0.215,0.2765||-m 1 -i Source=checker:16 -i Mask=solid:1.5,1.5,1.5,1.5 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
 )
-# The GPU render of GodRays 2 (GodRaysKernels.h). With RENDERTEST_GPU=opencl or metal, rendertest.sh renders each float
-# render of this list again on the GPU and compares it with the CPU render: each sample within a relative 1e-5
+# The GPU render of GodRays 2 (GodRaysKernels.h). With RENDERTEST_GPU=opencl, metal or cuda, rendertest.sh renders
+# each float render of this list again on the GPU and compares it with the CPU render: each sample within a relative 1e-5
 # (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders: each filter with
 # a rotation and a scale of mergea.pfm's colours from -1 to 3 and alphas from -0.5 to 1.5; Deringing, Clamp, Max, Black
 # Outside off and Invert; a sampling along the columns (a rotation by about 90 degrees per pass); a source smaller than
