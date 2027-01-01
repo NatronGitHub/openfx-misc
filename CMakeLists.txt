@@ -857,7 +857,9 @@ endif()
 ########################################################################
 # functional_lensdistortion_* (ctest, BUILD_TESTING): LensDistortion's analysis (tests/lensdistortion/functional). _lines,
 # _solve, _models and _overlay_geometry: the text of its lines, its solver, the lens models that it solves, and the geometry
-# of its viewer overlay, with no host.
+# of its viewer overlay, with no host. _overlay_drawsuite, _overlay_natron and _overlay_opengl (OFX_BUILD_HOSTDEMO): as
+# those of GridWarp above. _hostdemo (OFX_BUILD_HOSTDEMO): hostdemo_solve.py presses Solve on lines read in a render of a
+# known lens, for each model.
 ########################################################################
 if(BUILD_TESTING AND BUILD_MISC)
   add_executable(functional_lensdistortion_lines tests/lensdistortion/functional/lines.cpp Distortion/LensLines.cpp)
@@ -867,14 +869,28 @@ if(BUILD_TESTING AND BUILD_MISC)
     Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
   add_executable(functional_lensdistortion_overlay_geometry tests/lensdistortion/functional/overlay_geometry.cpp
     Distortion/LensLinesOverlay.cpp Distortion/DistortionModel.cpp)
-  foreach(_t functional_lensdistortion_lines functional_lensdistortion_solve functional_lensdistortion_models
-      functional_lensdistortion_overlay_geometry)
+  set(_ld_tests functional_lensdistortion_lines functional_lensdistortion_solve functional_lensdistortion_models
+    functional_lensdistortion_overlay_geometry)
+  foreach(_t IN LISTS _ld_tests)
+    target_link_libraries(${_t} PRIVATE openfx::Support)
+    add_test(NAME ${_t} COMMAND ${_t})
+  endforeach()
+  if(OFX_BUILD_HOSTDEMO)
+    list(APPEND _ld_tests functional_lensdistortion_overlay_host)
+    ofxmisc_overlay_host_test(functional_lensdistortion_overlay_host functional_lensdistortion_overlay
+      tests/lensdistortion/functional/overlay_host.cpp Distortion/LensLines.cpp Distortion/DistortionModel.cpp)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME functional_lensdistortion_hostdemo COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/lensdistortion/functional/hostdemo_solve.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}/functional_lensdistortion_hostdemo.out)
+    endif()
+  endif()
+  foreach(_t IN LISTS _ld_tests)
     set_target_properties(${_t} PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
       ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)
-    target_link_libraries(${_t} PRIVATE openfx::Support)
     ofx_target_optflag(${_t})
-    add_test(NAME ${_t} COMMAND ${_t})
   endforeach()
 endif()
 
