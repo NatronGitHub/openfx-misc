@@ -117,9 +117,6 @@ enum WaveformEnum
 #define kParamBackgroundLabel "Background"
 #define kParamBackgroundHint "The color outside Radius. Its alpha can be 0 for a transparent surround."
 
-#define kParamTransformGroup "transformGroup"
-#define kParamTransformGroupLabel "Transform"
-
 // The values of a render: the chart (in canonical coordinates before the Transform), the pixel-to-chart
 // map and the colors.
 struct StarValues
@@ -283,6 +280,7 @@ private:
     DoubleParam* _skewY = NULL;
     ChoiceParam* _skewOrder = NULL;
     Double2DParam* _center = NULL;
+    TransformGroupFolds _transformGroupFolds{*this};
 };
 
 // The chart is in canonical coordinates mapped through the inverse of the Transform: the star is
@@ -432,7 +430,7 @@ SectorStarPlugin::changedParam(const InstanceChangedArgs &args,
         const OfxPointD size = getProjectSize();
         const OfxPointD offset = getProjectOffset();
         _center->setValue(offset.x + 0.5 * size.x, offset.y + 0.5 * size.y);
-    } else {
+    } else if ( !_transformGroupFolds.changedParam(args, paramName) ) {
         GeneratorPlugin::changedParam(args, paramName);
     }
 }
@@ -650,13 +648,7 @@ SectorStarPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineColor(desc, page, kParamBackground, kParamBackgroundLabel, kParamBackgroundHint, 0.18, 0.18, 0.18, 1.);
 
     // the transform of the chart, about Center (the star's center, the project's center by default)
-    GroupParamDescriptor* group = desc.defineGroupParam(kParamTransformGroup);
-    group->setLabel(kParamTransformGroupLabel);
-    group->setOpen(true);
-    if (page) {
-        page->addChild(*group);
-    }
-    ofxsTransformDescribeParams(desc, page, group, /*isOpen=*/ true, /*oldParams=*/ false, /*hasAmount=*/ false, /*noTranslate=*/ false);
+    ofxsTransformDescribePage(desc, page, /*oldParams=*/ false, /*hasAmount=*/ false, /*noTranslate=*/ false);
     {
         ParamDescriptor* param = desc.getParamDescriptor(kParamTransformCenter);
         if (param) {

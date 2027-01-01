@@ -830,6 +830,8 @@ function(ofxmisc_overlay_host_test target test)
   ofx_host_stack(${target})
   foreach(_mode drawsuite natron opengl)
     add_test(NAME ${test}_${_mode} COMMAND ${target} ${OFX_PLUGIN_BUILD_DIR} ${_mode})
+    # replaces an OFX_PLUGIN_PATH of the environment, whose plug-ins would be searched too
+    set_tests_properties(${test}_${_mode} PROPERTIES ENVIRONMENT "OFX_PLUGIN_PATH=${OFX_PLUGIN_BUILD_DIR}")
   endforeach()
 endfunction()
 
@@ -856,6 +858,19 @@ if(BUILD_TESTING AND BUILD_MISC)
       ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)
     ofx_target_optflag(${_t})
   endforeach()
+endif()
+
+########################################################################
+# functional_generators_transform_* (ctest, BUILD_TESTING, OFX_BUILD_HOSTDEMO): when SectorStar and NoiseOFX show the
+# handles of their transform (its tab in Natron, its group in the other hosts), on the host of the tests above.
+########################################################################
+if(BUILD_TESTING AND BUILD_MISC AND OFX_BUILD_HOSTDEMO)
+  ofxmisc_overlay_host_test(functional_generators_transform functional_generators_transform
+    tests/generators/functional/transform_overlay.cpp)
+  set_target_properties(functional_generators_transform PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_include_directories(functional_generators_transform PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
+    ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)
+  ofx_target_optflag(functional_generators_transform)
 endif()
 
 ########################################################################

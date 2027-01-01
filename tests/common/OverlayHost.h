@@ -474,6 +474,7 @@ run(const std::string& name,
     const Tests& tests)
 {
     Host<EffectT> host(mode);
+    OFX::Host::PluginCache::useStdOFXPluginsLocation(false); // an installed plug-in of a higher version would be chosen
     OFX::Host::PluginCache* cache = OFX::Host::PluginCache::getPluginCache();
     cache->setCacheVersion(name);
     cache->addFileToPath(directory);
