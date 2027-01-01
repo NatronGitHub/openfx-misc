@@ -941,7 +941,7 @@ LensAnalysis::findLines(double time,
     std::vector<double> framesFound;
     bool hasImage = false;
     {
-        constexpr double reading = 0.7; // the part of the progress for the images
+        static constexpr double reading = 0.7; // the part of the progress for the images
         Progress progress(_effect, "Finding lines...");
         std::vector<std::vector<EdgeDetector::Curve>> edges;
         for (double frame : frames) {
