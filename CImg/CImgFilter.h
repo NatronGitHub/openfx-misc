@@ -32,6 +32,9 @@
 #include <cmath> // floor, abs
 #include <memory>
 #include <algorithm> // max
+#include <atomic>
+#include <cstddef>
+#include <vector>
 
 #include "ofxsImageEffect.h"
 #include "ofxGPURender.h" // kOfxStatGPURenderFailed
@@ -170,6 +173,38 @@ cimgRenderAborted()
     return effect && effect->abort();
 }
 
+// cimgForEachLine() runs in parallel (OpenMP, as CImg) when there are at least this many pixels
+[[maybe_unused]] constexpr std::size_t kCImgParallelPixels = 4096;
+
+// Calls filterLine(l, buffer) for each line l of [0, lines), in parallel if pixels is at least
+// kCImgParallelPixels. buffer is a std::vector<cimgpix_t>& of bufferSize elements, one per thread,
+// which keeps its values from one line to the next. The host is asked before each line whether to abort the render
+// (see cimgRenderAborted()); the lines left are then skipped. Returns false if the render was aborted.
+// The lines are filtered in any order: filterLine must not read what another line writes, and must not throw.
+template <typename FilterLine>
+bool
+cimgForEachLine(int lines,
+                std::size_t pixels,
+                std::size_t bufferSize,
+                const FilterLine& filterLine)
+{
+    std::atomic<bool> aborted(false);
+    cimg_pragma_openmp(parallel if (pixels >= kCImgParallelPixels))
+    {
+        std::vector<cimgpix_t> buffer(bufferSize);
+        cimg_pragma_openmp(for)
+        for (int l = 0; l < lines; ++l) {
+            if ( aborted || cimgRenderAborted() ) {
+                aborted = true;
+                continue; // a loop of an OpenMP for cannot be left early
+            }
+            filterLine(l, buffer);
+        }
+    }
+    (void)pixels; // unused without OpenMP
+
+    return !aborted;
+}
 
 // The radius in pixels of a (signed) size in pixels at a render scale, rounded half away from zero: 0.5 is a
 // radius of 1 (ErodeCImg/DilateCImg 3, MedianCImg 3). The rounding happens after the scaling, so a small size
