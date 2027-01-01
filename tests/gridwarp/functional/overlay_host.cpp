@@ -46,46 +46,15 @@
 #include <string>
 #include <vector>
 
-#include "ofxCore.h"
-#include "ofxDrawSuite.h"
-#include "ofxImageEffect.h"
-#include "ofxInteract.h"
-#include "ofxKeySyms.h"
-#include "ofxPixels.h"
-#include "ofxNatron.h"
-
-#include "ofxhBinary.h"
-#include "ofxhPropertySuite.h"
-#include "ofxhClip.h"
-#include "ofxhParam.h"
-#include "ofxhMemory.h"
-#include "ofxhImageEffect.h"
-#include "ofxhPluginAPICache.h"
-#include "ofxhPluginCache.h"
-#include "ofxhHost.h"
-#include "ofxhImageEffectAPI.h"
-#include "ofxhInteract.h"
-
-#include "hostDemoHostDescriptor.h"
-#include "hostDemoEffectInstance.h"
-#include "hostDemoClipInstance.h"
-#include "hostDemoParamInstance.h"
-
-#include "SxCheck.h"
+#include "tests/common/OverlayHost.h"
 
 #include "Distortion/GridWarpMesh.h"
 
 namespace {
 using SxCheck::check;
-typedef OFX::Host::ImageEffect::ImageEffectPlugin Plugin;
-typedef OFX::Host::ImageEffect::Descriptor Descriptor;
-
-enum ModeEnum
-{
-    eModeDrawSuite,
-    eModeNatron,
-    eModeOpenGL,
-};
+using OverlayHost::is;
+using OverlayHost::Overlay;
+using OverlayHost::Plugin;
 
 // A param linked to another node's: it keeps its value
 class LinkedInteger
@@ -210,41 +179,12 @@ private:
     std::vector<double> _keys; // at the start of the render
 };
 
-// counts the edit blocks
+// its instances may have params that are linked to another node's, or that have an expression
 class Effect
-    : public MyHost::MyEffectInstance
+    : public OverlayHost::Effect
 {
 public:
-    Effect(Plugin* plugin,
-           Descriptor& desc,
-           const std::string& context)
-        : MyHost::MyEffectInstance(plugin, desc, context)
-    {
-    }
-
-    OfxStatus editBegin(const std::string& /*name*/) override
-    {
-        ++blocks;
-        ++depth;
-
-        return kOfxStatOK;
-    }
-
-    OfxStatus editEnd() override
-    {
-        --depth;
-
-        return kOfxStatOK;
-    }
-
-    void paramChangedByPlugin(OFX::Host::Param::Instance* param) override
-    {
-        ++changes;
-        changesOutOfBlock += (depth == 0);
-        if (notifies) {
-            MyHost::MyEffectInstance::paramChangedByPlugin(param);
-        }
-    }
+    using OverlayHost::Effect::Effect;
 
     OFX::Host::Param::Instance* newParam(const std::string& name, OFX::Host::Param::Descriptor& descriptor) override
     {
@@ -264,266 +204,19 @@ public:
         return MyHost::MyEffectInstance::newParam(name, descriptor);
     }
 
-    OfxStatus vmessage(const char* /*type*/, const char* /*id*/, const char* /*format*/, va_list /*args*/) override
-    {
-        ++messages;
-
-        return kOfxStatOK;
-    }
-
-    // an input whose format is 0 to format, in canonical coordinates
-    class Input
-        : public MyHost::MyClipInstance
-    {
-    public:
-        using MyHost::MyClipInstance::MyClipInstance;
-        OfxRectI getFormat() const override
-        {
-            const OfxPointD& format = static_cast<const Effect*>(_effect)->format;
-
-            return {0, 0, static_cast<int>( std::lround( format.x / _effect->getProjectPixelAspectRatio() ) ), static_cast<int>(format.y)};
-        }
-    };
-
-    OFX::Host::ImageEffect::ClipInstance* newClipInstance(OFX::Host::ImageEffect::Instance* plugin, OFX::Host::ImageEffect::ClipDescriptor* descriptor, int index) override
-    {
-        return descriptor->isOutput() ? MyHost::MyEffectInstance::newClipInstance(plugin, descriptor, index) : new Input(this, descriptor);
-    }
-
     static bool linkedSize; // of the next instances, as expression
     static ExpressionEnum expression;
     static bool keysShown;
-    // false for a host that doesn't tell the plug-in about the plug-in's own changes: a slide of Divisions is much faster
-    bool notifies = true;
-    OfxPointD format = {768., 576.};
-    int messages = 0;
-    int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
 };
 
 bool Effect::linkedSize = false;
 ExpressionEnum Effect::expression = eExpressionNone;
 bool Effect::keysShown = false;
 
-class Host
-    : public MyHost::Host
-{
-public:
-    explicit Host(ModeEnum mode)
-        : _drawSuite(mode != eModeOpenGL)
-    {
-        _properties.setIntProperty(kOfxImageEffectPropSupportsOverlays, 1);
-        _properties.setIntProperty(kOfxInteractHostPropSupportsKeyModifiers, 1);
-        if (mode == eModeNatron) {
-            _properties.setIntProperty(kNatronOfxHostIsNatron, 1);
-            _properties.setIntProperty(kOfxPropVersion, 2, 0);
-            _properties.setIntProperty(kOfxPropVersion, 6, 1);
-        }
-    }
-
-    bool supportsDrawSuite() const override { return _drawSuite; }
-
-    OFX::Host::ImageEffect::Instance* newInstance(void* /*clientData*/,
-                                                  Plugin* plugin,
-                                                  Descriptor& desc,
-                                                  const std::string& context) override
-    {
-        return new Effect(plugin, desc, context);
-    }
-
-private:
-    bool _drawSuite;
-};
-
-// A viewer: records what the overlay draws
-class Overlay
-    : public OFX::Host::ImageEffect::OverlayInteract
-{
-public:
-    struct Primitive
-    {
-        OfxDrawPrimitive type;
-        OfxRGBAColourF colour;
-        std::vector<OfxPointD> points;
-    };
-
-    struct Text
-    {
-        std::string text;
-        OfxPointD position;
-        OfxRGBAColourF colour;
-    };
-
-    explicit Overlay(OFX::Host::ImageEffect::Instance& effect)
-        : OFX::Host::ImageEffect::OverlayInteract(effect)
-    {
-    }
-
-#ifdef kOfxInteractPropViewportSize // removed in OFX 1.4
-    void getViewportSize(double &width, double &height) const override { width = 1000.; height = 800.; }
-#endif
-    void getPixelScale(double& x, double& y) const override { x = pixelScale.x; y = pixelScale.y; }
-    double getScreenPixelRatio() const override { return 1.; }
-    bool supportsKeyModifiers() const override { return true; }
-    int getKeyModifiers() const override { return shift ? kOfxKeyModifierShift : 0; }
-    void getBackgroundColour(double &r, double &g, double &b) const override { r = g = b = 0.; }
-    bool getSuggestedColour(double& /*r*/, double& /*g*/, double& /*b*/) const override { return false; }
-    OfxStatus swapBuffers() override { return kOfxStatOK; }
-    OfxStatus redraw() override { ++redraws; return kOfxStatOK; }
-    OfxStatus drawGetColour(OfxStandardColour /*c*/, OfxRGBAColourF* colour) override { *colour = {1.f, 1.f, 1.f, 1.f}; return kOfxStatOK; }
-    OfxStatus drawSetColour(const OfxRGBAColourF* colour) override { _colour = *colour; return kOfxStatOK; }
-    OfxStatus drawSetLineWidth(float /*width*/) override { return kOfxStatOK; }
-    OfxStatus drawSetLineStipple(OfxDrawLineStipplePattern /*pattern*/) override { return kOfxStatOK; }
-    OfxStatus drawText(const char* text, const OfxPointD* pos, int /*alignment*/) override
-    {
-        texts.push_back( {text, *pos, _colour} );
-
-        return kOfxStatOK;
-    }
-
-    OfxStatus drawPrimitive(OfxDrawPrimitive type, const OfxPointD* points, int count) override
-    {
-        primitives.push_back( {type, _colour, std::vector<OfxPointD>(points, points + count)} );
-
-        return kOfxStatOK;
-    }
-
-    OfxStatus draw()
-    {
-        primitives.clear();
-        texts.clear();
-
-        return drawAction(time, renderScale, 0, &_picker);
-    }
-
-    // each returns true if the overlay trapped the event
-    bool down(double x, double y) { return penDownAction(time, renderScale, 0, &_picker, {x, y}, {0, 0}, 1.) == kOfxStatOK; }
-    bool motion(double x, double y) { return penMotionAction(time, renderScale, 0, &_picker, {x, y}, {0, 0}, 1.) == kOfxStatOK; }
-    bool up(double x, double y) { return penUpAction(time, renderScale, 0, &_picker, {x, y}, {0, 0}, 0.) == kOfxStatOK; }
-    void focusLost() { loseFocusAction(time, renderScale, 0, &_picker); }
-    bool key(int symbol) { char s[1] = ""; return keyDownAction(time, renderScale, 0, &_picker, symbol, s) == kOfxStatOK; }
-    bool repeat(int symbol) { char s[1] = ""; return keyRepeatAction(time, renderScale, 0, &_picker, symbol, s) == kOfxStatOK; }
-    bool escape() { return key(kOfxKey_Escape); }
-
-    void click(double x, double y)
-    {
-        check(down(x, y), "the pen down of a click is trapped");
-        check(up(x, y), "and its pen up");
-    }
-
-    void drag(double x, double y, double dx, double dy)
-    {
-        check(down(x, y), "the pen down of a drag is trapped");
-        check(motion(x + dx / 3., y + dy / 2.), "and its motion");
-        check(motion(x + dx, y + dy), "and its motion");
-        check(up(x + dx, y + dy), "and its pen up");
-    }
-
-    int count(OfxDrawPrimitive type) const
-    {
-        return static_cast<int>( std::count_if(primitives.begin(), primitives.end(), [type](const Primitive& p) { return p.type == type; }) );
-    }
-
-    // the points drawn in a colour
-    int count(float r, float g, float b) const
-    {
-        return static_cast<int>( std::count_if(primitives.begin(), primitives.end(), [=](const Primitive& p) {
-            return p.type == kOfxDrawPrimitiveRectangle && p.colour.r == r && p.colour.g == g && p.colour.b == b;
-        }) );
-    }
-
-    double time = 1.;
-    OfxPointD renderScale = {1., 1.};
-    OfxPointD pixelScale = {1., 1.};
-    bool shift = false;
-    int redraws = 0;
-    std::vector<Primitive> primitives;
-    std::vector<Text> texts;
-
-private:
-    OfxRGBAColourF _colour = {0.f, 0.f, 0.f, 0.f};
-    OfxRGBAColourD _picker = {-1., -1., -1., -1.};
-};
-
-bool
-is(const OfxPointD& p,
-   double x,
-   double y)
-{
-    return std::fabs(p.x - x) < 1e-6 && std::fabs(p.y - y) < 1e-6;
-}
-
 struct Session
+    : public OverlayHost::Session<Effect>
 {
-    explicit Session(Plugin* plugin,
-                     const char* context = kOfxImageEffectContextGeneral)
-        : instance( plugin->createInstance(context, nullptr) )
-        , effect( dynamic_cast<Effect*>( instance.get() ) )
-    {
-        check(effect->createInstanceAction() == kOfxStatOK, "create the instance");
-        overlay = std::make_unique<Overlay>(*effect);
-        check(overlay->createInstanceAction() == kOfxStatOK, "create the overlay");
-        effect->changes = effect->blocks = 0;
-    }
-
-    ~Session()
-    {
-        overlay.reset();
-        effect->destroyInstanceAction();
-    }
-
-    template <class T>
-    T& param(const std::string& name) const
-    {
-        T* p = dynamic_cast<T*>( effect->getParam(name) );
-        if (!p) {
-            std::printf( "no param %s\n", name.c_str() );
-            std::exit(1);
-        }
-
-        return *p;
-    }
-
-    MyHost::MyDouble2DInstance& point(const std::string& name) const { return param<MyHost::MyDouble2DInstance>(name); }
-
-    OfxPointD at(const std::string& name, double time = 1.) const
-    {
-        OfxPointD v;
-        point(name).get(time, v.x, v.y);
-
-        return v;
-    }
-
-    unsigned int keys(const std::string& name) const
-    {
-        unsigned int n = 0;
-        point(name).getNumKeys(n);
-
-        return n;
-    }
-
-    bool flag(const std::string& name) const
-    {
-        bool v = false;
-        param<MyHost::MyBooleanInstance>(name).get(v);
-
-        return v;
-    }
-
-    // as the user does it in the panel
-    void changed(const std::string& name) const
-    {
-        effect->beginInstanceChangedAction(kOfxChangeUserEdited);
-        effect->paramInstanceChangedAction(name, kOfxChangeUserEdited, overlay->time, overlay->renderScale);
-        effect->endInstanceChangedAction(kOfxChangeUserEdited);
-    }
-
-    int integer(const std::string& name) const
-    {
-        int v = 0;
-        param<MyHost::MyIntegerInstance>(name).get(v);
-
-        return v;
-    }
+    using OverlayHost::Session<Effect>::Session;
 
     std::string layout() const
     {
@@ -590,31 +283,6 @@ struct Session
             changed(name);
         }
     }
-
-    // the option of a choice param, or of a string choice param, whose host has them
-    void choose(const std::string& name, int option, const char* id) const
-    {
-        if ( MyHost::MyChoiceInstance* p = dynamic_cast<MyHost::MyChoiceInstance*>( effect->getParam(name) ) ) {
-            p->set(option);
-        } else {
-            param<MyHost::MyStrChoiceInstance>(name).set(id);
-        }
-        changed(name);
-    }
-
-    void sourceConnected() const
-    {
-        effect->beginInstanceChangedAction(kOfxChangeUserEdited);
-        effect->clipInstanceChangedAction(kOfxImageEffectSimpleSourceClipName, kOfxChangeUserEdited, overlay->time, overlay->renderScale);
-        effect->endInstanceChangedAction(kOfxChangeUserEdited);
-    }
-
-    void set(const std::string& name, bool v) const { param<MyHost::MyBooleanInstance>(name).set(v); changed(name); }
-    void set(const std::string& name, double x, double y) const { point(name).set(x, y); changed(name); }
-
-    std::unique_ptr<OFX::Host::ImageEffect::Instance> instance;
-    Effect* effect;
-    std::unique_ptr<Overlay> overlay;
 };
 
 // the grid lines drawn with a vertex at (x, y): the row and the column of a grid point there
@@ -2940,32 +2608,12 @@ testForgottenDivisions(Plugin* plugin)
     s.setDivisions(5);
     check(difference(s.grid("destination", 50.), first) == 0., "the first grid again, after other numbers");
 }
-} // namespace
 
-int
-main(int argc,
-     char* argv[])
+void
+runTests(Plugin* plugin,
+         const std::string& mode,
+         bool time)
 {
-    const std::string mode = (argc > 2) ? argv[2] : "";
-    if (mode != "drawsuite" && mode != "natron" && mode != "opengl") {
-        std::fprintf(stderr, "usage: %s PLUGIN_DIRECTORY drawsuite [--time]|natron|opengl\n", argv[0]);
-
-        return 2;
-    }
-    Host host( (mode == "drawsuite") ? eModeDrawSuite : (mode == "natron") ? eModeNatron : eModeOpenGL );
-    OFX::Host::PluginCache* cache = OFX::Host::PluginCache::getPluginCache();
-    cache->setCacheVersion("gridwarpOverlay");
-    cache->addFileToPath(argv[1]);
-    OFX::Host::ImageEffect::PluginCache effects(&host); // outlives the plug-in cache's content
-    effects.registerInCache(*cache);
-    cache->scanPluginFiles();
-    Plugin* plugin = effects.getPluginById("net.sf.openfx.GridWarp");
-    if (!plugin) {
-        std::printf("FAIL: no net.sf.openfx.GridWarp in %s\n", argv[1]);
-        OFX::Host::PluginCache::clearPluginCache();
-
-        return 1;
-    }
     if (mode == "drawsuite") {
         testDraw(plugin);
         testSelectionAndDrag(plugin);
@@ -3014,7 +2662,7 @@ main(int argc,
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
-        if ( (argc > 3) && (std::strcmp(argv[3], "--time") == 0) ) {
+        if (time) {
             std::vector<int> seeds(300);
             std::iota(seeds.begin(), seeds.end(), 0);
             testRandomEdits(plugin, seeds);
@@ -3037,7 +2685,22 @@ main(int argc,
     } else {
         testOpenGL(plugin);
     }
-    OFX::Host::PluginCache::clearPluginCache();
+}
+} // namespace
 
-    return SxCheck::summary( ("functional_gridwarp_overlay_" + mode).c_str() );
+int
+main(int argc,
+     char* argv[])
+{
+    const std::string mode = (argc > 2) ? argv[2] : "";
+    OverlayHost::ModeEnum hostMode;
+    if ( !OverlayHost::modeFromName(mode, &hostMode) ) {
+        std::fprintf(stderr, "usage: %s PLUGIN_DIRECTORY drawsuite [--time]|natron|opengl\n", argv[0]);
+
+        return 2;
+    }
+    const bool time = (argc > 3) && (std::strcmp(argv[3], "--time") == 0);
+
+    return OverlayHost::run<Effect>( "functional_gridwarp_overlay_" + mode, hostMode, argv[1], "net.sf.openfx.GridWarp",
+                                     [&](Plugin* plugin) { runTests(plugin, mode, time); } );
 }

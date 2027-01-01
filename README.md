@@ -428,7 +428,7 @@ grouping).
 * CropOFX: Remove everything outside a rectangle of the image.
 * GridWarpOFX: Warp an image with a pair of Bézier grids, from a source grid to a destination grid, and morph between two images ([tutorial](Distortion/GridWarp-tutorial.md)).
 * IDistortOFX: Distort an image, based on a displacement map.
-* LensDistortionOFX: Apply nonlinear lens distortion.
+* LensDistortionOFX: Apply nonlinear lens distortion ([tutorial](Distortion/LensDistortion-tutorial.md)).
 * MirrorOFX: Flip or flop the image.
 * PositionOFX: Move an image by a whole number of pixels.
 * Reformat: Convert image to a different image format and size.

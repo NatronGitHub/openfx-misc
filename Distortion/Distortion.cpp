@@ -52,6 +52,7 @@
 #include <vector>
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <optional>
 
 #ifdef __APPLE__
@@ -87,6 +88,7 @@
 #include "ofxsTime.h"
 
 #include "DistortionModel.h"
+#include "LensAnalysis.h"
 #include "GridWarpRender.h"
 
 using namespace OFX;
@@ -141,6 +143,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "With extreme parameters (beyond a fold of the model), the model has no inverse at some output pixels: no source position maps to them, and LensDistortion gives transparent black there (versions 2 to 4 give the last estimate of the inverse).\n" \
     "This plugin concatenates transforms upstream."
+
+// version 5
+#define kPluginLensDistortionDescriptionAnalysis \
+    "\n\n" \
+    "The Analysis page finds the distortion of a lens from straight things in the image. Choose the Add Line tool, click three points or more along each of several things that are straight in the scene, such as the edges of a building, near the edges of the image too, and press Solve: it finds the coefficients of the chosen Model, such as K1, K2 and Center. The lines are drawn on the original image, or on the corrected one when Direction is Undistort."
 
 #define kPluginLensDistortionIdentifier "net.sf.openfx.LensDistortion"
 
@@ -305,6 +312,14 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 //              (optional there; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a
 //              host that follows the OFX spec made it infinite; with no Source connected, the host decides
 //              (Natron#3010)
+//              (#881, version 5.1, not released yet) an Analysis page: the user draws lines in the viewer over things that are
+//              straight in the scene, and Solve finds the coefficients of the chosen model from them (LensAnalysis.h). The
+//              renders are unchanged: they read the coefficients
+// versions 5.1, 4.1, 3.1 and 2.1 (not released yet, so this is fixed in place; 4.0 and before had the bug): PFBarrel and
+//              the 3DE models place their center relative to the bottom left corner of Format, as the other models
+//              and as their definitions. They took (0, 0) for that corner, so a format that starts elsewhere (e.g.
+//              the area of the plate in a render with overscan, given with Size) got another distortion. A format that
+//              starts at (0, 0) renders as before.
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
@@ -433,7 +448,7 @@ enum WrapEnum
 #define kParamUVScaleLabel "UV Scale", "Scale factor to apply to the U and V channel after subtracting the offset (useful if these were stored in a file that can only store integer values)"
 
 #define kParamFormat kParamGeneratorExtent
-#define kParamFormatLabel "Format", "Reference format for lens distortion."
+#define kParamFormatLabel "Format", "Reference format for lens distortion. The coefficients are relative to its size and to its center. With Default, it is the format of the image connected to Source, so the same coefficients give another distortion on a render with overscan that has a larger format: for such a render, choose Size, and give the area of the original image in it."
 
 #define kParamDistortionModel "model"
 #define kParamDistortionModelLabel "Model", "Choice of the distortion model, i.e. the function that goes from distorted to undistorted image coordinates."
@@ -2833,6 +2848,7 @@ struct Distortion3DEParams;
 
 class DistortionPlugin
     : public MultiPlane::MultiPlaneEffect
+    , public LensAnalysisEffect
 {
 public:
     /** @brief ctor */
@@ -3129,6 +3145,10 @@ public:
             _ptg = fetchDoubleParam(kParamPanoToolsG);
             _ptt = fetchDoubleParam(kParamPanoToolsT);
             assert(_pta && _ptb && _ptc && _ptd && _pte && _ptg && _ptt);
+
+            if (_majorVersion >= kPluginVersionLensDistortion5) {
+                _analysis = std::make_unique<LensAnalysis>(*this, *this);
+            }
         }
         _filter = fetchChoiceParam(kParamFilterType);
         _clamp = fetchBooleanParam(kParamFilterClamp);
@@ -3220,6 +3240,13 @@ private:
     }
 
     void updateVisibility();
+
+    // LensAnalysisEffect: what the analysis of version 5 needs
+    LensAnalysis* getLensAnalysis() const OVERRIDE FINAL { return _analysis.get(); }
+    LensModels::Model getLensModel() const OVERRIDE FINAL;
+    OfxRectD getLensFormat(double time, double* par) OVERRIDE FINAL;
+    bool isLensUndistorted(double time) const OVERRIDE FINAL;
+
     Distortion3DEParams get3DEParams(double time) const;
     DistortionModel* newModelNuke(const OfxRectD& format, const OfxPointD& renderScale, double time);
     DistortionModel* newModelPFBarrel(const OfxRectD& format, const OfxPointD& renderScale, double time);
@@ -3377,6 +3404,7 @@ private:
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
     DistortionPluginEnum _plugin;
+    std::unique_ptr<LensAnalysis> _analysis; // LensDistortion 5, else null
 };
 
 
@@ -3882,6 +3910,52 @@ DistortionPlugin::getDistortionModel(const OfxRectD& format, const OfxPointD& re
     }
     assert(false);
     return NULL;
+}
+
+// Which model getDistortionModel() makes: the analysis makes it itself, with the values that Solve tries
+LensModels::Model
+DistortionPlugin::getLensModel() const
+{
+    switch ( ofxsChoiceToEnum(_distortionModel->getValue(), eDistortionModelPanoTools).value_or(eDistortionModelNuke) ) {
+    case eDistortionModelNuke:
+        break;
+    case eDistortionModelPFBarrel:
+        return LensModels::Model::ePFBarrel;
+    case eDistortionModel3DEClassic:
+        return LensModels::Model::e3DEClassic;
+    case eDistortionModel3DEAnamorphic6:
+        return LensModels::Model::e3DEAnamorphic6;
+    case eDistortionModel3DEFishEye8:
+        return LensModels::Model::e3DEFishEye8;
+    case eDistortionModel3DEStandard:
+        return LensModels::Model::e3DEStandard;
+    case eDistortionModel3DEAnamorphic4:
+        return LensModels::Model::e3DEAnamorphic4;
+    case eDistortionModelPanoTools:
+        return LensModels::Model::ePanoTools;
+    }
+
+    // a value that is not an option is Anamorphic, as in newModelNuke()
+    return (_lens->getValue() == (int)eLensTypeSpherical) ? LensModels::Model::eSpherical : LensModels::Model::eAnamorphic;
+}
+
+OfxRectD
+DistortionPlugin::getLensFormat(double time,
+                                double* par)
+{
+    constexpr OfxPointD kFullScale = {1., 1.};
+    OfxRectD format;
+
+    getLensDistortionFormat(time, kFullScale, &format, par);
+    *par = Coords::parOrOne(*par);
+
+    return format;
+}
+
+bool
+DistortionPlugin::isLensUndistorted(double time) const
+{
+    return _direction->getValueAtTime(time) == (int)eDirectionUndistort;
 }
 
 // returns true if fixed format (i.e. not the input RoD) and setFormat can be called in getClipPrefs
@@ -5584,6 +5658,10 @@ DistortionPlugin::updateVisibility()
         _pte->setIsSecretAndDisabled(distortionModel != eDistortionModelPanoTools);
         _ptg->setIsSecretAndDisabled(distortionModel != eDistortionModelPanoTools);
         _ptt->setIsSecretAndDisabled(distortionModel != eDistortionModelPanoTools);
+
+        if (_analysis) {
+            _analysis->updateEnabled(); // Solve depends on the model
+        }
     }
 }
 
@@ -5594,6 +5672,9 @@ DistortionPlugin::changedParam(const InstanceChangedArgs &args,
     // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
     clearPersistentMessage();
     if (_plugin == eDistortionPluginLensDistortion) {
+        if ( _analysis && _analysis->changedParam(args, paramName) ) {
+            return;
+        }
         if ( ( (paramName == kParamDistortionModel) || (paramName == kParamLens) ) && (args.reason == eChangeUserEdit) ) {
             updateVisibility();
         } else if ( (paramName == kParamPFFileReload) ||
@@ -5709,7 +5790,8 @@ DistortionPluginFactory<plugin, majorVersion>::describe(ImageEffectDescriptor &d
     case eDistortionPluginLensDistortion:
         desc.setLabel(kPluginLensDistortionName);
         desc.setPluginGrouping(kPluginLensDistortionGrouping);
-        desc.setPluginDescription(kPluginLensDistortionDescription);
+        desc.setPluginDescription( (this->getMajorVersion() >= kPluginVersionLensDistortion5) ? kPluginLensDistortionDescription kPluginLensDistortionDescriptionAnalysis
+                                   : kPluginLensDistortionDescription );
         break;
     }
 
@@ -5772,7 +5854,11 @@ DistortionPluginFactory<plugin, majorVersion>::describe(ImageEffectDescriptor &d
     }
 #endif
     if (plugin == eDistortionPluginLensDistortion) {
-        ofxsSetOverlayInteractDescriptorV2(desc, new GeneratorOverlayDescriptorV2);
+        if (this->getMajorVersion() >= kPluginVersionLensDistortion5) {
+            LensAnalysis::describeOverlay(desc);
+        } else {
+            ofxsSetOverlayInteractDescriptorV2(desc, new GeneratorOverlayDescriptorV2);
+        }
     }
     if ( (plugin == eDistortionPluginLensDistortion && this->getMajorVersion() < kPluginVersionLensDistortionMajor) ||
          (plugin != eDistortionPluginLensDistortion && this->getMajorVersion() < kPluginVersionMajor) ) {
@@ -6988,6 +7074,9 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         describeUnusedPremultParams(desc, page);
     }
     ofxsMixDescribeParams(desc, page);
+    if ( (plugin == eDistortionPluginLensDistortion) && (majorVersion >= kPluginVersionLensDistortion5) ) {
+        LensAnalysis::describeInContext(desc); // a second page
+    }
 } // >::describeInContext
 
 template<DistortionPluginEnum plugin, int majorVersion>
