@@ -25,8 +25,9 @@ the sign as the lens would have done. It explains why only the sign is distorted
 composite. It ends with the parts of the sign and of the image that go out of the frame, and with
 the same result through an STMap.
 
-The last part goes further: lines on several frames, other models, anamorphic lenses, how to check a
-correction, and what lines can't tell. A table of common mistakes closes the page.
+The last part goes further: lines on several frames, lines that the plug-in finds itself, other
+models, anamorphic lenses, how to check a correction, and what lines can't tell. A table of common
+mistakes closes the page.
 
 ## Introduction
 
@@ -371,6 +372,24 @@ uncheck **Solve Center**, which leaves Center as it is.
 A zoom changes the distortion, and often a change of focus too. The coefficients that Solve finds
 are not animated, so a shot with a zoom needs one node for each focal length, and the coefficients
 in between have to be keyed by hand.
+
+### Lines without drawing
+
+Two buttons of the Analysis tab find lines in the image by themselves.
+
+**Find Lines** looks for the straight edges of an ordinary shot, makes lines of the longest ones,
+and solves. It needs edges that are longer than about a tenth of the image, without a gap: cornices,
+kerbs, door frames, the edges of a room. It finds nothing on our plate, whatever the
+**Sensitivity**, because its straight things are rows of separate windows: you see that they are
+aligned, but no edge goes from one window to the next. When it finds lines, look at them as if you
+had drawn them, delete those that follow something curved, and press **Solve**.
+
+**Detect** is for a chart, if one can be filmed with the same lens, at the same focal length and
+focus. It is the most accurate way. Choose a checkerboard, dots or lines in **Chart**, and let the
+chart fill the frame up to its edges, in one frame or over several: with **Frames** set to **Every N
+Frames**, Detect reads them from the current frame to the end of the clip. Then press **Solve**.
+
+The lines drawn by hand are kept, and count in the solution with the others.
 
 ### Choosing a model
 
