@@ -2026,8 +2026,11 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     glCheckError();
     for (unsigned i = 0; i < NBINPUTS; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
-        if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
+        if (shadertoy->iChannelLoc[i] >= 0) {
+            // also without an image: the channel then reads black (no texture is bound to its unit), not iChannel0
             glUniform1i(shadertoy->iChannelLoc[i], (GLint)i);
+        }
+        if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
             glBindTexture(srcTarget[i], srcIndex[i]);
             glEnable(srcTarget[i]);
 

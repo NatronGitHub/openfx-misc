@@ -37,6 +37,10 @@ _none="-i iChannel1=none -i iChannel2=none -i iChannel3=none"
 
 # Regression: iFrame is the frame number (it was always 0)
 _stoy "iFrame" iframe.glsl float "mean=0.5,0.25,0.125,1" "" "-i iChannel0=none $_none --frames 5"
+
+# Regression: a channel without an input is black and opaque (it was iChannel0)
+_stoy "unconnected channels" unconnected.glsl float "mean=0.5,0,0,1" "" "-i iChannel0=solid:0.5,0.5,0.5,1 $_none --frames 0"
+
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
 # renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
 # Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
