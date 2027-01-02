@@ -543,8 +543,9 @@ jobs:
             rendertest: true
             packages: libfftw3-dev pkg-config
           # one bundle per plug-in directory: OFX_PLUGIN_BUNDLES=SEPARATE, load test only
-          # (each bundle links its own SupportExt sources: a missing one is an undefined symbol,
-          # which a Linux module only shows when loaded)
+          # (each bundle links only the SupportExt sources that it lists, its own or the objects shared
+          # for Transform3x3: a missing one is an undefined symbol, which a Linux module only shows
+          # when loaded)
           - name: separate bundles
             config: separate
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DOFX_PLUGIN_BUNDLES=SEPARATE

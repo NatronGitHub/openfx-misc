@@ -337,14 +337,14 @@ if(BUILD_MISC)
     COMMON_INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/Misc ${OFXMISC_GLEXT_INCLUDE_DIR} # randomGenerator.H...
     OUT_TARGETS _misc_targets
     ${OFXMISC_MISC_PLUGINS} ${_testrender})
-  # TRANSFORM3X3, compiled once for Misc and Test (SupportExt's supportext_object_library()), where Misc
-  # compiles it: not with OFX_PLUGIN_BUNDLES=SEPARATE, where Misc is absent, or holds only TestRender (Debug)
-  if(TARGET Misc)
-    get_target_property(_misc_components Misc OFXMISC_SUPPORTEXT_COMPONENTS)
-    if("TRANSFORM3X3" IN_LIST _misc_components)
-      supportext_object_library(OFXMiscTransform3x3 LIKE Misc COMPONENTS TRANSFORM3X3)
+  # TRANSFORM3X3, compiled once (SupportExt's supportext_object_library()) for Misc and Test, or, with
+  # OFX_PLUGIN_BUNDLES=SEPARATE, for the bundles that use it and Test: its render takes minutes to compile
+  foreach(_t IN LISTS _misc_targets)
+    get_target_property(_components ${_t} OFXMISC_SUPPORTEXT_COMPONENTS)
+    if("TRANSFORM3X3" IN_LIST _components AND NOT TARGET OFXMiscTransform3x3)
+      supportext_object_library(OFXMiscTransform3x3 LIKE ${_t} COMPONENTS TRANSFORM3X3)
     endif()
-  endif()
+  endforeach()
   foreach(_t IN LISTS _misc_targets)
     # openfx::Support and OpenGL::GL come with supportext_add_sources
     get_target_property(_components ${_t} OFXMISC_SUPPORTEXT_COMPONENTS)
@@ -356,7 +356,7 @@ if(BUILD_MISC)
       list(APPEND _components OPENMP)
     endif()
     set(_objects)
-    if(_t STREQUAL "Misc" AND TARGET OFXMiscTransform3x3)
+    if("TRANSFORM3X3" IN_LIST _components)
       set(_objects OBJECTS OFXMiscTransform3x3)
     endif()
     supportext_add_sources(${_t} ${_objects} COMPONENTS ${_components})
