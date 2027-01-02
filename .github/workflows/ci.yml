@@ -643,8 +643,9 @@ jobs:
         # GodRays 2; the other cases of these plug-ins render on the CPU), rendered again with hostDemo
         # --gpu=opencl on PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
         # relative 1e-5 (absolute floor 1e-6) of the CPU render, with the same NaN and infinities
-        # (RENDERTEST_GPU=opencl); up to about 17 minutes (estimated). RENDERTEST_GPU_MIN: the renders that the GPU path
-        # handles here; fewer would mean that it declined some, whose CPU retries compare equal
+        # (RENDERTEST_GPU=opencl); 9 to 16 minutes before the keyed renders had several frames, and up to about 19 with
+        # them (estimated). RENDERTEST_GPU_MIN: the renders that the GPU path handles here; fewer would mean that it
+        # declined some, whose CPU retries compare equal
         timeout-minutes: 30
         env:
           RENDERTEST_GPU: opencl

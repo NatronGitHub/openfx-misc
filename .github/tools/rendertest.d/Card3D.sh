@@ -38,8 +38,8 @@ tests+=(
 # The GPU render (see Transform.sh): the card rotated over the shutter for motion blur, and without blur with each
 # path but Rows (which renders on the CPU)
 tests+=(
-    "Card3D GPU motion blur 1|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 -s cardRotate@0=0,25,10 -s cardRotate@1=5,30,14 motionBlur=1 --frames 0 --window 300,220,420,330"
-    "Card3D GPU motion blur 10|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 -s cardRotate@0=0,25,10 -s cardRotate@1=5,30,14 motionBlur=10 --frames 0 --window 340,250,380,280"
+    "Card3D GPU motion blur 1|net.sf.openfx.Card3D|filter|float|nonconst+framesdiffer+gpuframes=0,1||-i Source=checker:3 cardUniformScale=0.4 -s cardRotate@0=0,25,10 -s cardRotate@2=10,35,18 motionBlur=1 --frames 1,0 --window 300,220,420,330"
+    "Card3D GPU motion blur 10|net.sf.openfx.Card3D|filter|float|nonconst+framesdiffer+gpuframes=0,1||-i Source=checker:3 cardUniformScale=0.4 -s cardRotate@0=0,25,10 -s cardRotate@2=10,35,18 motionBlur=10 --frames 1,0 --window 340,250,380,280"
 )
 for _d in None Supersampling Exact Feline; do
     tests+=("Card3D GPU $_d|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 filter=Cubic downscaleFiltering=$_d --frames 0 --window 300,220,420,330")
