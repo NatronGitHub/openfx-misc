@@ -1127,6 +1127,24 @@ rowsAreContiguous(const OFX::Image& image,
     return image.getRowBytes() == width * image.getPixelBytes();
 }
 
+#ifdef USE_OPENGL
+// The image of an input as a texture of the host, or NULL if there is none at this time: "the plug-in should continue
+// operation, but assume the image was black and transparent" (clipLoadTexture, ofxGPURender.h)
+static OFX::Texture*
+loadInputTexture(OFX::Clip& clip,
+                 double time)
+{
+    try {
+        return clip.loadTexture(time);
+    } catch (const OFX::Exception::Suite& e) {
+        if (e.status() == kOfxStatFailed) {
+            return NULL;
+        }
+        throw;
+    }
+}
+
+#endif
 // Load an image, whose rows may have any stride, into level 0 of the texture that is bound to target.
 static void
 loadTexture(GLenum target,
@@ -1397,7 +1415,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         // (OpenGL direct rendering only)
         for (unsigned i = 0; i < NBINPUTS; ++i) {
             srcTexture[i] = ( ( inputEnable[i] && _srcClips[i] && _srcClips[i]->isConnected() ) ?
-                             _srcClips[i]->loadTexture(time) : 0 );
+                             loadInputTexture(*_srcClips[i], time) : 0 );
             src[i].reset(srcTexture[i]);
             srcImage[i] = NULL;
         }

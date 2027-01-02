@@ -109,6 +109,7 @@ def new_instance(ofxh):
             if connected:
                 self.unmapped_bit_depth = "float"
                 self.unmapped_components = components
+            self.fetching = lambda time: True  # called for each image: False gives none
 
         @property
         def connected(self):
@@ -122,6 +123,8 @@ def new_instance(ofxh):
         def get_image(self, time, view, bounds, plane="Colour"):
             if not self.is_input:
                 return super().get_image(time, view, bounds, plane)
+            if not self.fetching(time):
+                return None
             return ofxh.ImageData(self.pixels, (0, 0, W, H))
 
     class IgnoredParam(ofxh.Param):
@@ -145,9 +148,13 @@ def new_instance(ofxh):
             self.project_size = self.project_extent = (W, H)
             self.project_pixel_aspect_ratio = 1.
             self.error = None  # the persistent message
+            self.input = None  # the clip of iChannel0
 
         def new_clip_instance(self, desc, index):
-            return Clip(desc.name == "iChannel0", self.components)
+            clip = Clip(desc.name == "iChannel0", self.components)
+            if clip.is_input:
+                self.input = clip
+            return clip
 
         def new_param(self, desc):
             return IgnoredParam() if desc.name in self.ignored else None
@@ -482,6 +489,15 @@ def test_instances_in_turn(ofxh, new_instance, renderers):
         instances[1].close()
         for i in (2, 0):
             np.testing.assert_array_equal(render(ofxh, instances[i], gpu), expected[i])
+
+
+def test_no_input_image(ofxh, new_instance, renderers):
+    # an input is connected, and has no image at this time: its channel is black, as without an input
+    source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(texture(iChannel0, p / iResolution.xy).rgb, 0.) + 0.25; }"
+    for gpu in renderers:
+        inst = new_instance()
+        inst.input.fetching = lambda time: False
+        assert (render(ofxh, inst, gpu, source, WEBGL2) == 0.25).all()
 
 
 def test_auto_params_compiles_once(ofxh, new_instance, renderers):
