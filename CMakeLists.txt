@@ -809,7 +809,10 @@ if(BUILD_TESTING)
   ofx_target_optflag(functional_godrays_gpu_kernels)
   # its warnings as errors, as for functional_godrays_box_tiles
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    target_compile_options(functional_godrays_gpu_kernels PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    target_compile_options(functional_godrays_gpu_kernels PRIVATE -Wall -Wextra -Wno-unused-parameter
+      # false with GCC 16 at -O3: box of ofxsGPUSuper (SupportExt's gpu/ofxsGPUResample.h), which a loop sets at its
+      # first iteration and reads from the second
+      $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
     set_target_properties(functional_godrays_gpu_kernels PROPERTIES COMPILE_WARNING_AS_ERROR ON)
   endif()
   add_test(NAME functional_godrays_gpu_kernels COMMAND functional_godrays_gpu_kernels)
