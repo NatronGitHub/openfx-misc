@@ -80,7 +80,7 @@ namespace Shadertoy {
 #define kPluginDescription \
     "Apply a Shadertoy fragment shader. See http://www.shadertoy.com\n" \
     "\n" \
-    "This plugin runs the image shaders of Shadertoy https://www.shadertoy.com. It also renders their buffers, except those that read the image of the previous frame (see \"Common and Buffer tabs\" below). Sound is not supported.\n" \
+    "This plugin runs the image shaders of Shadertoy https://www.shadertoy.com. It also renders their buffers (see \"Common and Buffer tabs\" below). Sound is not supported.\n" \
     "\n" \
     "The \"Shader Language\" parameter, in the \"Image Shader\" group, gives the language of the shader source:\n" \
     "\n" \
@@ -102,7 +102,7 @@ namespace Shadertoy {
     "\n" \
     "* Alpha: the alpha channel that the shader writes is kept in the output, where the web site shows an opaque image. Some shaders leave alpha to 0, and their image then disappears when it is merged over another one: add `fragColor.a = 1.;` at the end of `mainImage()`.\n" \
     "* Inputs: the channels are 2D images. Cubemaps, volumes, the keyboard, the microphone and the VR function `mainVR()` are not supported. As on the web site, a channel without an input is black and opaque.\n" \
-    "* Time: `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. `iTimeDelta` is always the duration of one frame.\n" \
+    "* Time: `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. With feedback, they count from Start Frame (see below). `iTimeDelta` is always the duration of one frame.\n" \
     "* Mouse: while \"Mouse Pressed\" is on, `iMouse.w` is positive at every frame, where on the web site it is positive only at the frame of the click.\n" \
     "* Date: `iDate` is computed from \"Start Date\" and the timeline, not from the clock.\n" \
     "* Sound: `iSampleRate` is always 44100.\n" \
@@ -274,7 +274,7 @@ namespace Shadertoy {
     "vec3	iResolution	image	The viewport resolution (z is pixel aspect ratio, usually 1.0)\n" \
     "float	iTime	image/sound	Current time in seconds\n" \
     "float	iTimeDelta	image	Time it takes to render a frame, in seconds\n" \
-    "int	iFrame	image	Current frame (the frame number on the timeline)\n" \
+    "int	iFrame	image	Current frame (the frame number on the timeline, or from Start Frame with feedback)\n" \
     "float	iFrameRate	image	Number of frames per second (WebGL 2 only)\n" \
     "float	iChannelTime[" STRINGISE(NBINPUTS) "]	image	Time for channel (if video or sound), in seconds\n" \
     "vec3	iChannelResolution[" STRINGISE(NBINPUTS) "]	image/sound	Input texture resolution for each channel\n" \
@@ -383,7 +383,7 @@ namespace Shadertoy {
     "\n" \
     "Common and Buffer tabs\n" \
     "\n" \
-    "A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the tabs after it can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.\n" \
+    "A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the other tabs can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.\n" \
     "\n" \
     "In the \"Image Shader\" group:\n" \
     "\n" \
@@ -409,12 +409,24 @@ namespace Shadertoy {
     "\n" \
     "The limits are:\n" \
     "\n" \
-    "* Previous frame: a buffer that reads itself or a later buffer reads the image of the previous frame, as simulations and accumulations do. This is not supported yet: the render stops with a message.\n" \
     "* Inputs: all the tabs share the four inputs of the node.\n" \
     "* Same image in two channels: if two channels of a tab read the same image, both have the filter and the wrap mode of the last one.\n" \
     "* Extra parameters: a uniform that has the same name in several tabs is one parameter. It must have the same type in all of them.\n" \
-    "* Size: a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.\n" \
+    "* Size: a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. A shader with feedback keeps two images of each buffer. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.\n" \
     "\n" \
+    "\n" \
+    "Feedback: the image of the previous frame\n" \
+    "\n" \
+    "A buffer that reads itself, or a buffer after it, reads the image of the previous frame. Simulations, trails and accumulations work this way. The image of a frame then depends on all the frames before it:\n" \
+    "\n" \
+    "* Start Frame is the first frame of the buffers. They are black and transparent before it. iFrame and iTime count from it, and the output is black and transparent before it.\n" \
+    "* Playing forward computes one frame at a time, from the buffers that were kept. A host that renders several frames at once, as Natron's viewer does, may ask for them out of order: some are then computed again, and playing is slower. When it writes files, and if no buffer reads an input, Natron renders one frame at a time, in order. This is much faster for most shaders with feedback, but slower for a very small one: 100 frames took 23 seconds, and would take 4 seconds in any order. After a jump, a step backward or a change of a parameter, and at the first frame that a render farm gives to a computer, all the frames from Start Frame are computed again. The image of a frame is the same in any order. Each frame reads the parameters, the mouse and the inputs of the node at its own time.\n" \
+    "* Max Replay is the most frames that one render may compute before its own. Beyond it, the render stops with an error: set Max Replay higher, set Start Frame closer, or, if no buffer reads an input of the node, render the frames in order. A jump, or a part of a render farm's job that starts far from Start Frame, can thus give this error where playing from Start Frame does not.\n" \
+    "* Reset Buffers frees the buffers that are kept, and computes them again.\n" \
+    "\n" \
+    "If a buffer of such a shader reads an input of the node, the buffers are kept only during the render of a sequence, since the input may have changed. In a viewer, and in a host that renders each frame as a sequence, as Natron does, every frame is computed from Start Frame again: this takes longer and longer. On a busy Mac, with an input image of 1920x1080 pixels, frame 500 took 5 to 8 seconds in Natron, and half a second without the input. Every frame that is more than Max Replay frames after Start Frame is then an error. Set Start Frame close to the frames that you need, or let only Image read the inputs.\n" \
+    "\n" \
+    "Two graphics cards, or the GPU and the CPU, round numbers differently. A simulation that amplifies small differences may look different on each, and at each render scale: render all its frames on the same kind of computer.\n" \
     "\n" \
     "Default textures and videos\n" \
     "\n" \
@@ -429,7 +441,7 @@ namespace Shadertoy {
 #define kPluginDescriptionMarkdown \
     "Apply a [Shadertoy](http://www.shadertoy.com) fragment shader.\n" \
     "\n" \
-    "This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). It also renders their buffers, except those that read the image of the previous frame (see \"Common and Buffer tabs\" below). Sound is not supported.\n" \
+    "This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). It also renders their buffers (see \"Common and Buffer tabs\" below). Sound is not supported.\n" \
     "\n" \
     "The \"Shader Language\" parameter, in the \"Image Shader\" group, gives the language of the shader source:\n" \
     "\n" \
@@ -451,7 +463,7 @@ namespace Shadertoy {
     "\n" \
     "* __Alpha:__ the alpha channel that the shader writes is kept in the output, where the web site shows an opaque image. Some shaders leave alpha to 0, and their image then disappears when it is merged over another one: add `fragColor.a = 1.;` at the end of `mainImage()`.\n" \
     "* __Inputs:__ the channels are 2D images. Cubemaps, volumes, the keyboard, the microphone and the VR function `mainVR()` are not supported. As on the web site, a channel without an input is black and opaque.\n" \
-    "* __Time:__ `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. `iTimeDelta` is always the duration of one frame.\n" \
+    "* __Time:__ `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. With feedback, they count from Start Frame (see below). `iTimeDelta` is always the duration of one frame.\n" \
     "* __Mouse:__ while \"Mouse Pressed\" is on, `iMouse.w` is positive at every frame, where on the web site it is positive only at the frame of the click.\n" \
     "* __Date:__ `iDate` is computed from \"Start Date\" and the timeline, not from the clock.\n" \
     "* __Sound:__ `iSampleRate` is always 44100.\n" \
@@ -634,7 +646,7 @@ namespace Shadertoy {
     "vec3 | iResolution | image | The viewport resolution (z is pixel aspect ratio, usually 1.0)\n" \
     "float | iTime | image/sound | Current time in seconds\n" \
     "float | iTimeDelta | image | Time it takes to render a frame, in seconds\n" \
-    "int | iFrame | image | Current frame (the frame number on the timeline)\n" \
+    "int | iFrame | image | Current frame (the frame number on the timeline, or from Start Frame with feedback)\n" \
     "float | iFrameRate | image | Number of frames per second (WebGL 2 only)\n" \
     "float | iChannelTime[" STRINGISE (NBINPUTS) "] | image | Time for channel (if video or sound), in seconds\n" \
     "vec3 | iChannelResolution[" STRINGISE (NBINPUTS) "] | image/sound | Input texture resolution for each channel\n" \
@@ -741,7 +753,7 @@ namespace Shadertoy {
     "\n" \
     "### Common and Buffer tabs\n" \
     "\n" \
-    "A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the tabs after it can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.\n" \
+    "A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the other tabs can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.\n" \
     "\n" \
     "In the \"Image Shader\" group:\n" \
     "\n" \
@@ -767,11 +779,23 @@ namespace Shadertoy {
     "\n" \
     "The limits are:\n" \
     "\n" \
-    "* __Previous frame:__ a buffer that reads itself or a later buffer reads the image of the previous frame, as simulations and accumulations do. This is not supported yet: the render stops with a message.\n" \
     "* __Inputs:__ all the tabs share the four inputs of the node.\n" \
     "* __Same image in two channels:__ if two channels of a tab read the same image, both have the filter and the wrap mode of the last one.\n" \
     "* __Extra parameters:__ a uniform that has the same name in several tabs is one parameter. It must have the same type in all of them.\n" \
-    "* __Size:__ a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.\n" \
+    "* __Size:__ a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. A shader with feedback keeps two images of each buffer. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.\n" \
+    "\n" \
+    "#### Feedback: the image of the previous frame\n" \
+    "\n" \
+    "A buffer that reads itself, or a buffer after it, reads the image of the previous frame. Simulations, trails and accumulations work this way. The image of a frame then depends on all the frames before it:\n" \
+    "\n" \
+    "* __Start Frame__ is the first frame of the buffers. They are black and transparent before it. `iFrame` and `iTime` count from it, and the output is black and transparent before it.\n" \
+    "* __Playing forward__ computes one frame at a time, from the buffers that were kept. A host that renders several frames at once, as Natron's viewer does, may ask for them out of order: some are then computed again, and playing is slower. When it writes files, and if no buffer reads an input, Natron renders one frame at a time, in order. This is much faster for most shaders with feedback, but slower for a very small one: 100 frames took 23 seconds, and would take 4 seconds in any order. After a jump, a step backward or a change of a parameter, and at the first frame that a render farm gives to a computer, all the frames from Start Frame are computed again. The image of a frame is the same in any order. Each frame reads the parameters, the mouse and the inputs of the node at its own time.\n" \
+    "* __Max Replay__ is the most frames that one render may compute before its own. Beyond it, the render stops with an error: set Max Replay higher, set Start Frame closer, or, if no buffer reads an input of the node, render the frames in order. A jump, or a part of a render farm's job that starts far from Start Frame, can thus give this error where playing from Start Frame does not.\n" \
+    "* __Reset Buffers__ frees the buffers that are kept, and computes them again.\n" \
+    "\n" \
+    "If a buffer of such a shader reads an input of the node, the buffers are kept only during the render of a sequence, since the input may have changed. In a viewer, and in a host that renders each frame as a sequence, as Natron does, every frame is computed from Start Frame again: this takes longer and longer. On a busy Mac, with an input image of 1920x1080 pixels, frame 500 took 5 to 8 seconds in Natron, and half a second without the input. Every frame that is more than Max Replay frames after Start Frame is then an error. Set Start Frame close to the frames that you need, or let only Image read the inputs.\n" \
+    "\n" \
+    "Two graphics cards, or the GPU and the CPU, round numbers differently. A simulation that amplifies small differences may look different on each, and at each render scale: render all its frames on the same kind of computer.\n" \
     "\n" \
     "### Default textures and videos\n" \
     "\n" \
@@ -796,7 +820,7 @@ namespace Shadertoy {
 //      iFrame is the frame number (it was always 0);
 //      a channel without an input is black (iChannel1 to iChannel3 showed the image of iChannel0);
 //      the CPU render writes an Alpha Output, and images whose rows are padded (it failed);
-//      the tabs Common and Buffer A to D, without the image of the previous frame (Image alone renders as before)
+//      the tabs Common and Buffer A to D (Image alone renders as before)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -873,7 +897,18 @@ namespace Shadertoy {
 #define kGroupCommon "commonGroup"
 #define kParamCommonSource "commonSource"
 #define kParamCommonSourceHint "The code of the Common tab, which comes before the code of every other tab."
-#define kParamBufferSourceHint "The code of this buffer, an image that the next buffers and the Image tab can read: select it as the \"Input\" of one of their channels. It has the size of iResolution and is made of 32-bit floating-point numbers, alpha included. Without code, there is no such buffer. A buffer can't read itself or a later buffer yet, since that is their image of the previous frame.\n\nSee \"Source\" for the inputs of the shader."
+#define kParamBufferSourceHint "The code of this buffer, an image that the tabs can read: select it as the \"Input\" of one of their channels. It has the size of iResolution and is made of 32-bit floating-point numbers, alpha included. Without code, there is no such buffer. A buffer that reads itself or a later buffer reads the image of the previous frame: see \"Start Frame\".\n\nSee \"Source\" for the inputs of the shader."
+
+// Only if a buffer reads the image of the previous frame
+#define kParamStartFrame "startFrame"
+#define kParamStartFrameLabel "Start Frame"
+#define kParamStartFrameHint "The first frame of the buffers, when a buffer reads the image of the previous frame. The buffers are black and transparent before it. iFrame and iTime count from it. Before this frame, the output is black and transparent."
+#define kParamMaxReplay "maxReplay"
+#define kParamMaxReplayLabel "Max Replay"
+#define kParamMaxReplayHint "The most frames that one render may compute before its own, when a buffer reads the image of the previous frame. Playing forward computes one frame at a time. After a jump or a change of a parameter, and at the first frame that a render farm gives to a computer, all the frames from Start Frame are computed again. If there are more than this, the render stops with an error: set this higher, or set Start Frame closer (the image then changes: the buffers start there).\n\nIf a buffer reads an input of the node, most hosts compute all the frames from Start Frame again at every frame, also when playing forward: set Start Frame close to the frames that you need."
+#define kParamResetBuffers "resetBuffers"
+#define kParamResetBuffersLabel "Reset Buffers"
+#define kParamResetBuffersHint "Free the images of the buffers that are kept for the next frame, and compute them again from Start Frame. This gives back their memory. It is also of use if the image is not up to date, for example if the host did not tell that an input has changed."
 
 #define kParamShaderLanguage "shaderLanguage"
 #define kParamShaderLanguageLabel "Shader Language"
@@ -1027,7 +1062,7 @@ namespace Shadertoy {
 // buffers, see tabParamName()
 #define kParamInputSource "inputSource"
 #define kParamInputSourceLabel "Input"
-#define kParamInputSourceHint "What this channel of this tab reads: an input of the node, or the image of a buffer. A comment \"// iChannel0: Buffer A, filter=nearest, wrap=clamp\" in the source of the tab sets it when a file or a preset is loaded, or by \"Auto. Params\". Without such a comment, a file or a preset sets the input that has the number of the channel, and \"Auto. Params\" changes nothing. Selecting an input of the node enables it. If two channels of a tab read the same image, they have the same filter and wrap mode, those of the last one."
+#define kParamInputSourceHint "What this channel of this tab reads: an input of the node, or the image of a buffer, that of the previous frame if the tab is this buffer or one before it. A comment \"// iChannel0: Buffer A, filter=nearest, wrap=clamp\" in the source of the tab sets it when a file or a preset is loaded, or by \"Auto. Params\". Without such a comment, a file or a preset sets the input that has the number of the channel, and \"Auto. Params\" changes nothing. Selecting an input of the node enables it. If two channels of a tab read the same image, they have the same filter and wrap mode, those of the last one."
 #define kParamInputSourceOptionIChannel "iChannel"
 #define kParamInputSourceOptionIChannelHint "The input of the node iChannel"
 
@@ -1263,6 +1298,9 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _shaderLanguage(NULL)
     , _sources()
     , _imageShaderCompile(NULL)
+    , _startFrame(NULL)
+    , _maxReplay(NULL)
+    , _resetBuffers(NULL)
     , _imageShaderTriggerRender(NULL)
     , _imageShaderParamsUpdated(NULL)
     , _mouseParams(NULL)
@@ -1304,6 +1342,11 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     , _imageShaderCompiled(false)
     , _openGLContextData()
     , _rendererInfoPath(0)
+    , _feedback(0)
+    , _feedbackResets(0)
+    , _sequence(0)
+    , _inSequence(false)
+    , _renderFailed(false)
     , _presets(gPresetsDefault)
 {
     _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -1357,6 +1400,9 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
         _sources[tab] = fetchStringParam( sourceParamName(tab) );
     }
     _imageShaderCompile = fetchPushButtonParam(kParamImageShaderCompile);
+    _startFrame = fetchIntParam(kParamStartFrame);
+    _maxReplay = fetchIntParam(kParamMaxReplay);
+    _resetBuffers = fetchPushButtonParam(kParamResetBuffers);
     _imageShaderTriggerRender = fetchIntParam(kParamImageShaderTriggerRender);
     _imageShaderParamsUpdated = fetchBooleanParam(kParamImageShaderParamsUpdated);
     assert(_imageShaderFileName && _shaderLanguage && _imageShaderCompile && _imageShaderTriggerRender && _imageShaderParamsUpdated);
@@ -1545,6 +1591,83 @@ ShadertoyPlugin::render(const RenderArguments &args)
     throwSuiteStatusException(kOfxStatFailed);
 }
 
+void
+ShadertoyPlugin::beginSequenceRender(const BeginSequenceRenderArguments &args)
+{
+    ++_sequence;
+    _inSequence = !args.isInteractive;
+}
+
+void
+ShadertoyPlugin::endSequenceRender(const EndSequenceRenderArguments &/*args*/)
+{
+    ++_sequence;
+    _inSequence = false;
+}
+
+// Don't use the images that were kept for the next frame any more, and free those that can be freed now: in OpenGL, the next
+// render frees them, in their context.
+void
+ShadertoyPlugin::freeFeedback()
+{
+    ++_feedbackResets;
+#ifdef HAVE_OSMESA
+    exitMesa(); // (those that are not rendering)
+#endif
+}
+
+void
+ShadertoyPlugin::purgeCaches()
+{
+    freeFeedback();
+}
+
+// The earlier frames of this input that a render at this time may read, if a buffer of a shader with feedback reads it. A
+// render that needs more of them than Max Replay fails.
+bool
+ShadertoyPlugin::getFeedbackRange(double time,
+                                  unsigned input,
+                                  OfxRangeD& range) const
+{
+    const unsigned int feedback = _feedback;
+    const double first = _startFrame->getValue();
+    if ( !(feedback & kFeedback) || !( feedback & (1u << input) ) || (time < first) ) {
+        return false;
+    }
+    range.max = std::floor(time);
+    range.min = (std::max)( first, range.max - _maxReplay->getValue() );
+
+    return true;
+}
+
+// The region of definition of a connected input, empty if the host can't tell it
+OfxRectD
+ShadertoyPlugin::clipRegion(unsigned input,
+                            double time) const
+{
+    try {
+        return _srcClips[input]->getRegionOfDefinition(time);
+    } catch (const OFX::Exception::Suite&) {
+        return OfxRectD{0., 0., 0., 0.};
+    }
+}
+
+void
+ShadertoyPlugin::getFramesNeeded(const FramesNeededArguments &args,
+                                 FramesNeededSetter &frames)
+{
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        OfxRangeD range;
+        if ( _srcClips[i] && _srcClips[i]->isConnected() && _inputEnable[i]->getValue() && getFeedbackRange(args.time, i, range) ) {
+            frames.setFramesNeeded(*_srcClips[i], range);
+            if (args.time > range.max) { // between two frames: for Image
+                range.min = range.max = args.time;
+                frames.setFramesNeeded(*_srcClips[i], range);
+            }
+        }
+    }
+}
+
 // The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where the iChannels are all
 // optional (its default would be infinite): the spec's rule applied to the connected inputs, their union
 bool
@@ -1653,6 +1776,14 @@ ShadertoyPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
 
         if ( inputEnable[i] && _srcClips[i] && _srcClips[i]->isConnected() ) {
             srcRoI = _srcClips[i]->getRegionOfDefinition(args.time);
+            // The host may crop the image of any frame to this region, and a clip has only one for a render: that of all the
+            // frames that it may read
+            OfxRangeD range;
+            if ( getFeedbackRange(args.time, i, range) ) {
+                for (double t = range.min; t <= range.max; ++t) {
+                    Coords::rectBoundingBox(srcRoI, clipRegion(i, t), &srcRoI);
+                }
+            }
             rois.setRegionOfInterest(*_srcClips[i], srcRoI);
         }
     }
@@ -1772,6 +1903,7 @@ ShadertoyPlugin::updateVisibility()
             _channelWrap[tab][i]->setIsSecretAndDisabled(!visible);
         }
     }
+    updateFeedback(sources);
     for (unsigned i = 0; i < NBINPUTS; ++i) {
         bool enabled = _inputEnable[i]->getValue();
         //_srcClips[i]->setIsSecretAndDisabled(!enabled);
@@ -1783,6 +1915,44 @@ ShadertoyPlugin::updateVisibility()
         _channelFilter[eTabImage][i]->setIsSecretAndDisabled(!visible);
         _channelWrap[eTabImage][i]->setIsSecretAndDisabled(!visible);
     }
+}
+
+// Does a buffer read the image of the previous frame, and then which inputs of the node do the buffers read?
+void
+ShadertoyPlugin::updateFeedback(const ShaderSources& sources)
+{
+    int reads[NBTABS][NBINPUTS];
+    for (int tab = 0; tab < NBTABS; ++tab) {
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            const int input = _channelInput[tab][i]->getValue();
+            const int buffer = input - NBINPUTS;
+            const bool exists = (buffer < 0) || ( (buffer < NBBUFFERS) && !isBlank(sources[buffer]) );
+            reads[tab][i] = ( exists && usesChannel(sources, tab, i) ) ? input : -1;
+        }
+    }
+    const TabGraph graph = getTabGraph(reads);
+    unsigned int feedback = 0;
+    if (graph.hasFeedback) {
+        feedback = kFeedback;
+        for (int tab = 0; tab < NBBUFFERS; ++tab) {
+            for (int input : reads[tab]) {
+                if ( graph.used[tab] && (0 <= input) && (input < NBINPUTS) ) {
+                    feedback |= 1u << input;
+                }
+            }
+        }
+    }
+    _feedback = feedback;
+    _startFrame->setIsSecretAndDisabled(!graph.hasFeedback);
+    _maxReplay->setIsSecretAndDisabled(!graph.hasFeedback);
+    _resetBuffers->setIsSecretAndDisabled(!graph.hasFeedback);
+    // The image of a frame is the same in any order, so this is for speed: 2, "it is best to render sequentially, but will
+    // still produce correct results if not" (kOfxImageEffectInstancePropSequentialRender, ofxImageEffect.h). Natron 2.6
+    // follows 2 only on the node that it renders, and 1 also on the nodes before it. If a buffer reads an input, each of
+    // its renders computes all the frames (see render()): in order, they would only wait for each other.
+    const bool readsInputs = (feedback & ~kFeedback) != 0;
+    setSequentialRender( !graph.hasFeedback ? eSequentialRenderNo :
+                         (getImageEffectHostDescription()->isNatron && !readsInputs) ? eSequentialRenderYes : eSequentialRenderIfPossible );
 }
 
 void
@@ -2591,6 +2761,12 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
             updateVisibility();
             updateClips();
         }
+    } else if ( (paramName == kParamStartFrame) || (paramName == kParamMaxReplay) ) {
+        clearPersistentMessage(); // it may ask to change them
+    } else if (paramName == kParamResetBuffers) {
+        freeFeedback();
+        clearPersistentMessage();
+        _imageShaderTriggerRender->setValue(_imageShaderTriggerRender->getValueAtTime(time) + 1);
     } else if (paramName == kParamResetParams) {
         EditBlock eb(*this, kParamResetParams);
         resetParamsValues();
@@ -2624,8 +2800,8 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         if (input < NBINPUTS) {
             enableInput(input);
             updateClips();
-            updateVisibility();
         }
+        updateVisibility();
     } else if ( ( (paramName == kParamCount) ||
                   starts_with(paramName, kParamName) ) && (args.reason == eChangeUserEdit) ) {
         {
@@ -2786,7 +2962,7 @@ ShadertoyPluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setHostFrameThreading(false);
     desc.setSupportsMultiResolution(kSupportsMultiResolution);
     desc.setSupportsTiles(kSupportsTiles);
-    desc.setTemporalClipAccess(false);
+    desc.setTemporalClipAccess(true); // for a buffer that reads its previous image, and an input of the node
     // We can render both fields in a fielded images in one hit if there is no animation
     // So set the flag that allows us to do this
     desc.setRenderTwiceAlways(false);
@@ -3197,7 +3373,7 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                                                    kClipChannel "0" );
         srcClip->addSupportedComponent(ePixelComponentRGBA);
         srcClip->addSupportedComponent(ePixelComponentAlpha);
-        srcClip->setTemporalClipAccess(false);
+        srcClip->setTemporalClipAccess(true);
         srcClip->setSupportsTiles(kSupportsTiles);
         srcClip->setIsMask(false);
         srcClip->setOptional( !(context == eContextFilter) );
@@ -3208,7 +3384,7 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         ClipDescriptor *srcClip = desc.defineClip(iChannelX);
         srcClip->addSupportedComponent(ePixelComponentRGBA);
         srcClip->addSupportedComponent(ePixelComponentAlpha);
-        srcClip->setTemporalClipAccess(false);
+        srcClip->setTemporalClipAccess(true);
         srcClip->setSupportsTiles(kSupportsTiles);
         srcClip->setIsMask(false);
         srcClip->setOptional(true);
@@ -3394,6 +3570,49 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         defineTab(desc, eTabCommon, page, group);
         for (int tab = 0; tab < NBBUFFERS; ++tab) {
             defineTab(desc, tab, page, group);
+        }
+        {
+            IntParamDescriptor* param = desc.defineIntParam(kParamStartFrame);
+            param->setLabel(kParamStartFrameLabel);
+            param->setHint(kParamStartFrameHint);
+            param->setRange(INT_MIN, INT_MAX);
+            param->setDisplayRange(0, 100);
+            param->setDefault(0);
+            param->setAnimates(false);
+            param->setLayoutHint(eLayoutHintNoNewLine, 1);
+            if (page) {
+                page->addChild(*param);
+            }
+            if (group) {
+                param->setParent(*group);
+            }
+        }
+        {
+            IntParamDescriptor* param = desc.defineIntParam(kParamMaxReplay);
+            param->setLabel(kParamMaxReplayLabel);
+            param->setHint(kParamMaxReplayHint);
+            param->setRange(0, INT_MAX);
+            param->setDisplayRange(0, 10000);
+            param->setDefault(1000);
+            param->setAnimates(false);
+            param->setLayoutHint(eLayoutHintNoNewLine, 1);
+            if (page) {
+                page->addChild(*param);
+            }
+            if (group) {
+                param->setParent(*group);
+            }
+        }
+        {
+            PushButtonParamDescriptor* param = desc.definePushButtonParam(kParamResetBuffers);
+            param->setLabel(kParamResetBuffersLabel);
+            param->setHint(kParamResetBuffersHint);
+            if (page) {
+                page->addChild(*param);
+            }
+            if (group) {
+                param->setParent(*group);
+            }
         }
 
         {

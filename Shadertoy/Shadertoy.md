@@ -1,6 +1,6 @@
-Apply a [Shadertoy](http://www.shadertoy.com) fragment shader (sound, and the buffers that read the image of the previous frame, are not supported).
+Apply a [Shadertoy](http://www.shadertoy.com) fragment shader (sound is not supported).
 
-This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). It also renders their buffers, except those that read the image of the previous frame (see "Common and Buffer tabs" below). Sound is not supported.
+This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). It also renders their buffers (see "Common and Buffer tabs" below). Sound is not supported.
 
 The "Shader Language" parameter, in the "Image Shader" group, gives the language of the shader source:
 
@@ -22,7 +22,7 @@ The differences with the web site are:
 
 * __Alpha:__ the alpha channel that the shader writes is kept in the output, where the web site shows an opaque image. Some shaders leave alpha to 0, and their image then disappears when it is merged over another one: add `fragColor.a = 1.;` at the end of `mainImage()`.
 * __Inputs:__ the channels are 2D images. Cubemaps, volumes, the keyboard, the microphone and the VR function `mainVR()` are not supported. As on the web site, a channel without an input is black and opaque.
-* __Time:__ `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. `iTimeDelta` is always the duration of one frame.
+* __Time:__ `iTime` and `iFrame` follow the timeline, where the web site counts from the start of the playback. With feedback, they count from Start Frame (see below). `iTimeDelta` is always the duration of one frame.
 * __Mouse:__ while "Mouse Pressed" is on, `iMouse.w` is positive at every frame, where on the web site it is positive only at the frame of the click.
 * __Date:__ `iDate` is computed from "Start Date" and the timeline, not from the clock.
 * __Sound:__ `iSampleRate` is always 44100.
@@ -206,7 +206,7 @@ Type | Name | Function | Description
 vec3 | iResolution | image | The viewport resolution (z is pixel aspect ratio, usually 1.0)
 float | iTime | image/sound | Current time in seconds
 float | iTimeDelta | image | Time it takes to render a frame, in seconds
-int | iFrame | image | Current frame (the frame number on the timeline)
+int | iFrame | image | Current frame (the frame number on the timeline, or from Start Frame with feedback)
 float | iFrameRate | image | Number of frames per second (WebGL 2 only)
 float | iChannelTime["STRINGISE(NBINPUTS)"] | image | Time for channel (if video or sound), in seconds
 vec3 | iChannelResolution["STRINGISE(NBINPUTS)"] | image/sound | Input texture resolution for each channel
@@ -317,7 +317,7 @@ As an example, take a look at the changes made to the [Barrel Blur Chroma](https
 
 ### Common and Buffer tabs
 
-A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the tabs after it can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.
+A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the other tabs can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.
 
 In the "Image Shader" group:
 
@@ -343,11 +343,23 @@ The text before the first of these lines belongs to Common, with its comments on
 
 The limits are:
 
-* __Previous frame:__ a buffer that reads itself or a later buffer reads the image of the previous frame, as simulations and accumulations do. This is not supported yet: the render stops with a message.
 * __Inputs:__ all the tabs share the four inputs of the node.
 * __Same image in two channels:__ if two channels of a tab read the same image, both have the filter and the wrap mode of the last one.
 * __Extra parameters:__ a uniform that has the same name in several tabs is one parameter. It must have the same type in all of them.
-* __Size:__ a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.
+* __Size:__ a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. A shader with feedback keeps two images of each buffer. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.
+
+#### Feedback: the image of the previous frame
+
+A buffer that reads itself, or a buffer after it, reads the image of the previous frame. Simulations, trails and accumulations work this way. The image of a frame then depends on all the frames before it:
+
+* __Start Frame__ is the first frame of the buffers. They are black and transparent before it. `iFrame` and `iTime` count from it, and the output is black and transparent before it.
+* __Playing forward__ computes one frame at a time, from the buffers that were kept. A host that renders several frames at once, as Natron's viewer does, may ask for them out of order: some are then computed again, and playing is slower. When it writes files, and if no buffer reads an input, Natron renders one frame at a time, in order. This is much faster for most shaders with feedback, but slower for a very small one: 100 frames took 23 seconds, and would take 4 seconds in any order. After a jump, a step backward or a change of a parameter, and at the first frame that a render farm gives to a computer, all the frames from Start Frame are computed again. The image of a frame is the same in any order. Each frame reads the parameters, the mouse and the inputs of the node at its own time.
+* __Max Replay__ is the most frames that one render may compute before its own. Beyond it, the render stops with an error: set Max Replay higher, set Start Frame closer, or, if no buffer reads an input of the node, render the frames in order. A jump, or a part of a render farm's job that starts far from Start Frame, can thus give this error where playing from Start Frame does not.
+* __Reset Buffers__ frees the buffers that are kept, and computes them again.
+
+If a buffer of such a shader reads an input of the node, the buffers are kept only during the render of a sequence, since the input may have changed. In a viewer, and in a host that renders each frame as a sequence, as Natron does, every frame is computed from Start Frame again: this takes longer and longer. On a busy Mac, with an input image of 1920x1080 pixels, frame 500 took 5 to 8 seconds in Natron, and half a second without the input. Every frame that is more than Max Replay frames after Start Frame is then an error. Set Start Frame close to the frames that you need, or let only Image read the inputs.
+
+Two graphics cards, or the GPU and the CPU, round numbers differently. A simulation that amplifies small differences may look different on each, and at each render scale: render all its frames on the same kind of computer.
 
 ### Default textures and videos
 

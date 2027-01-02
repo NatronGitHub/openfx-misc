@@ -94,12 +94,16 @@ _stoy "buffers, chain, tile" buffers-chain.glsl float "$_green+tile" "" "$_chain
 _stoy "buffers, parameters" buffers-params.glsl float "mean=0.25,0.5,0.75,1+value:paramCount=3+value:paramMaxFloat0=2+value:paramDefaultFloat0=0.25+value:paramDefaultFloat1=0.5+value:paramDefaultFloat2=0.75+value:inputEnable0=0+value:inputEnable1=1+value:inputEnable2=0+value:inputEnable3=1+value:bufferBInput2=1+value:bufferBFilter2=2+value:bufferBWrap2=2" "" "-s autoParams -i iChannel0=none -i iChannel1=solid:1,1,1,1 -i iChannel2=none -i iChannel3=solid:1,1,1,1 --frames 0"
 # - a file without tabs is the Image tab, and empties the others: the Buffer A that it names is the label of the input
 _stoy "buffers, then one tab" buffers.glsl float "mean=0.493,0.493,0.493,0.493+value:inputSource0=0+value:bufferBInput0=0" "" "imageShaderFileName=$_stoy_dir/one-tab.glsl -s imageShaderCompile $_buffers --frames 0"
-# - the messages: the tab and the line of an error, in a buffer and in Common, a buffer of the previous frame,
-#   an unknown tab
+# - feedback: a buffer adds 1 to the previous image of itself, or of the next buffer, from Start Frame; before it, the
+#   output is transparent black, and a frame that is too far from it is an error
+_stoy "buffers, feedback" buffers-self.glsl float "mean=5,5,5,5" "" "-i iChannel0=none $_none --frames 4"
+_stoy "buffers, feedback, two buffers" buffers-feedback.glsl float "mean=3,3,3,3" "" "startFrame=2 -i iChannel0=none $_none --frames 4"
+_stoy "buffers, feedback, tile" buffers-self.glsl float "mean=5,5,5,5+tile" "" "-i iChannel0=none $_none --frames 4 --window 16,8,48,40"
+_stoy "buffers, feedback, before Start Frame" buffers-self.glsl float "mean=0,0,0,0" "" "startFrame=5 -i iChannel0=none $_none --frames 4"
+_stoy "buffers, feedback, Max Replay" buffers-self.glsl float "" "error:the two params~Frame 4 needs the 4 frames before it, from Start Frame .0., and Max Replay is 3" "maxReplay=3 -i iChannel0=none $_none --frames 4"
+# - the messages: the tab and the line of an error, in a buffer and in Common, an unknown tab
 _stoy "buffers, error line" buffers-error.glsl float "" "error:Buffer C, line 4~Buffer C, line 4[^0-9].*undeclaredVariable" "-i iChannel0=none $_none --frames 0"
 _stoy "buffers, error line in Common" buffers-common-error.glsl float "" "error:Common, line 4~Common, line 4[^0-9].*undeclaredVariable" "-i iChannel0=none $_none --frames 0"
-_stoy "buffers, previous frame" buffers-feedback.glsl float "" "error:Buffer A reads Buffer B~Buffer A reads Buffer B in iChannel1, which is its image of the previous frame: this is not supported yet" "-i iChannel0=none $_none --frames 0"
-_stoy "buffers, previous frame of itself" buffers-self.glsl float "" "error:Buffer A reads itself~Buffer A reads Buffer A in iChannel0, which is its image of the previous frame" "-i iChannel0=none $_none --frames 0"
 _stoy "unknown tab" unknown-tab.glsl float "" "error:an unknown tab~the tab .Cube A. is not supported" "-i iChannel0=ramp $_none --frames 0"
 
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and

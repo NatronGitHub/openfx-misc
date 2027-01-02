@@ -25,6 +25,7 @@
 #define Misc_Shadertoy_h
 
 #include <array>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,6 +37,7 @@
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
 #include <mutex>
+#include <chrono>
 
 namespace OFX {
 class OGLContext; // ofxsOGLRender.h
@@ -63,6 +65,16 @@ enum TabEnum
 
 // The sources of the tabs, by TabEnum
 typedef std::array<std::string, SHADERTOY_NBTABS + 1> ShaderSources;
+
+// The tabs that a frame needs. They are rendered in the order of TabEnum: a tab reads the image of this frame of a buffer
+// before it, and the previous image of itself or of a buffer after it.
+struct TabGraph
+{
+    bool used[SHADERTOY_NBTABS] = {}; // Image, and the buffers that it reads, directly or not
+    int lastReader[SHADERTOY_NBBUFFERS] = {}; // the last tab that reads the image of this frame
+    bool readsPrevious[SHADERTOY_NBBUFFERS] = {}; // does a tab read the image of the previous frame?
+    bool hasFeedback = false; // for any buffer
+};
 
 /** @brief The plugin that does our work */
 class ShadertoyPlugin
@@ -434,8 +446,8 @@ private:
 
     /* The OpenGL context is also set when beginSequenceRender() and endSequenceRender()
        are called. This may be useful to allocate/deallocate sequence-specific OpenGL data. */
-    //virtual void beginSequenceRender(const OFX::BeginSequenceRenderArguments &args) OVERRIDE FINAL;
-    //virtual void endSequenceRender(const OFX::EndSequenceRenderArguments &args) OVERRIDE FINAL;
+    virtual void beginSequenceRender(const OFX::BeginSequenceRenderArguments &args) OVERRIDE FINAL;
+    virtual void endSequenceRender(const OFX::EndSequenceRenderArguments &args) OVERRIDE FINAL;
 
     void initOpenGL();
     void initMesa();
@@ -452,6 +464,8 @@ private:
     // override the roi call
     virtual void getRegionsOfInterest(const OFX::RegionsOfInterestArguments &args, OFX::RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual void getClipPreferences(OFX::ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
+    virtual void getFramesNeeded(const OFX::FramesNeededArguments &args, OFX::FramesNeededSetter &frames) OVERRIDE FINAL;
+    virtual void purgeCaches() OVERRIDE FINAL;
     virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
     virtual void changedParam(const OFX::InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
@@ -462,6 +476,10 @@ private:
     void updateVisibility();
     void updateVisibilityParam(unsigned i, bool visible);
     void updateExtra();
+    void updateFeedback(const ShaderSources& sources);
+    bool getFeedbackRange(double time, unsigned input, OfxRangeD& range) const;
+    OfxRectD clipRegion(unsigned input, double time) const;
+    void freeFeedback();
     void updateClips();
     void resetParamsValues();
     enum ShaderUpdateEnum
@@ -500,6 +518,9 @@ private:
     OFX::ChoiceParam *_shaderLanguage;
     std::array<OFX::StringParam*, SHADERTOY_NBTABS + 1> _sources; // by TabEnum
     OFX::PushButtonParam *_imageShaderCompile;
+    OFX::IntParam *_startFrame;
+    OFX::IntParam *_maxReplay;
+    OFX::PushButtonParam *_resetBuffers;
     OFX::IntParam *_imageShaderTriggerRender;
     OFX::BooleanParam *_imageShaderParamsUpdated;
     OFX::BooleanParam *_mouseParams;
@@ -562,10 +583,21 @@ private:
     // Guards _openGLContextData and its programs (CP.2). "Any instance of a plugin can have multiple renders running
     // simultaneously" (eRenderFullySafe). An instance is attached to one OpenGL context at a time (ofxGPURender.h), but the
     // off-screen renders of DaVinci Resolve are CPU renders, which may run in several threads, each with its own context.
-    std::mutex _openGLContextDataMutex;
+    std::timed_mutex _openGLContextDataMutex;
     std::mutex _rendererInfoMutex;
     std::string _rendererInfo;
     int _rendererInfoPath; // which render path filled _rendererInfo, see render()
+
+    // Feedback: a buffer that reads the image of the previous frame.
+    // What the sources and the params say, before a compilation: kFeedback, and 1 << i if a buffer reads the input i. Only
+    // the compiled programs tell for sure (render()): until the user compiles an edited source, the host may be asked for
+    // other frames and regions of the inputs than those that the old program reads.
+    static constexpr unsigned int kFeedback = 1u << SHADERTOY_NBINPUTS;
+    std::atomic<unsigned int> _feedback;
+    std::atomic<unsigned int> _feedbackResets; // changes when the kept images must not be used any more
+    std::atomic<unsigned int> _sequence; // changes at the beginning and at the end of each sequence render
+    std::atomic<bool> _inSequence; // in a sequence render that isn't interactive
+    std::atomic<bool> _renderFailed; // the persistent message is about a render, and the next good one clears it
 
     std::vector<Preset> _presets;
     
@@ -576,6 +608,7 @@ private:
     // That way, we can have multithreaded OSMesa rendering without having to create a context at each render
     std::list<OSMesaPrivate *> _osmesa;
     std::mutex _osmesaMutex;
+    std::timed_mutex _feedbackMutex; // for the renders of a shader with feedback
 #endif
 };
 
@@ -602,6 +635,9 @@ ShadertoyPlugin::TabChannel getTabChannel(const ShaderSources& sources, int tab,
 
 // Does the code of the tab, or of Common, name this channel, or may a macro of it?
 bool usesChannel(const ShaderSources& sources, int tab, unsigned channel);
+
+// reads is the TabChannel::input of each channel of each tab, or -1 if the tab doesn't read it or if there is no such buffer
+TabGraph getTabGraph(const int (&reads)[SHADERTOY_NBTABS][SHADERTOY_NBINPUTS]);
 
 // In a compiler's log of this tab, replace the numbers of the source and of the line by "Buffer A, line 12" or "Common, line 3"
 std::string nameLogTabs(const std::string& log, int tab);

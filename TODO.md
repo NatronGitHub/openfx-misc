@@ -89,7 +89,6 @@ Should be maskable, so that it can be used to compute statistics over an image a
       Note that this probably means we have to switch to an OpenGL Core profile,
       so the host must give us an OpenGL Core context.
       See also: https://shadertoyunofficial.wordpress.com/2017/02/16/webgl-2-0-vs-webgl-1-0/
-- keep the buffers from one frame to the next (simulations, accumulation)
 - synthclipse-compatible comments http://synthclipse.sourceforge.net/user_guide/fragx/commands.html
 - use .stoy for the presets shaders, and add the default shadertoy uniforms at the beginning, as in http://synthclipse.sourceforge.net/user_guide/shadertoy.html
 - ShaderToy export as in synthclipse http://synthclipse.sourceforge.net/user_guide/shadertoy.html

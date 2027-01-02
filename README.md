@@ -384,7 +384,7 @@ grouping).
 * InpaintCImg: Inpaint the areas indicated by the Mask input using patch-based inpainting.
 * Matrix3x3 and Matrix5x5: Apply a filter given by a 3x3 or 5x5 matrix.
 * MedianCImg: Apply a [median filter](https://en.wikipedia.org/wiki/Median_filter) to input images.
-* Shadertoy: Apply a [Shadertoy](http://www.shadertoy.com) fragment shader, with its Common and Buffer tabs (the buffers that read the image of the previous frame are not supported).
+* Shadertoy: Apply a [Shadertoy](http://www.shadertoy.com) fragment shader, with its Common and Buffer tabs.
 * SharpenCImg: Sharpen the input stream by enhancing its Laplacian.
 * SharpenInvDiffCImg: Sharpen selected images by inverse diffusion.
 * SharpenShockCImg: Sharpen selected images by shock filters.
