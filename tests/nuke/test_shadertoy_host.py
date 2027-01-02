@@ -15,6 +15,7 @@ HostSupport Python bindings, -DOFX_PYTHON_BINDINGS=ON, on PYTHONPATH):
 - the first line number in the log of an error is that of the user's source, in each language;
 - an input that a user selects for a channel of a tab holds at the next render, without a compilation, and a buffer that
   reads itself is an error until another input is selected;
+- an extra parameter that gets another name leaves no value in the uniform that had its name;
 - an OpenGL render, with a buffer or not, leaves the host's OpenGL state, and the parameters of its textures, as they were;
 - an Alpha output is the shader's alpha, with 0 in the other channels of an OpenGL texture (a buffer keeps them).
 Each case renders with OpenGL, and on the CPU if the plug-in can (the OSMesa Shadertoy). No reference host is needed:
@@ -339,6 +340,20 @@ def test_preset_replaces_params_set_by_hand(ofxh, new_instance, renderers):
             images.append((values, render(ofxh, inst, gpu, compiled=False)))
         assert images[0][0] == images[1][0] and images[1][0][0] == ""
         np.testing.assert_array_equal(images[0][1], images[1][1])
+
+
+def test_renamed_param(ofxh, new_instance, renderers):
+    # a uniform that has no param any more is 0, as in a new instance (it kept the last value of the param)
+    for gpu in renderers:
+        inst = new_instance()
+        for name, value in (("paramCount", 1), ("paramType0", 3), ("paramName0", "gain"), ("paramValueFloat0", 0.5)):
+            edit(inst, name, value)
+        source = "uniform float gain;\nvoid mainImage(out vec4 c, in vec2 p) { c = vec4(gain); }"
+        assert (render(ofxh, inst, gpu, source, WEBGL2) == 0.5).all()
+        edit(inst, "paramName0", "other")
+        assert (render(ofxh, inst, gpu, compiled=False) == 0.).all()
+        edit(inst, "paramName0", "gain")
+        assert (render(ofxh, inst, gpu, compiled=False) == 0.5).all()
 
 
 def test_input_by_hand_is_enabled(ofxh, new_instance, renderers):

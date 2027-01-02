@@ -1678,8 +1678,9 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         imageShaderUniformsID = _imageShaderUniformsID;
         updateParams = _imageShaderUpdateParams;
     }
-    const bool mustRecompile = newContext || (imageShaderID != contextData->imageShaderID) || (language != shadertoy->language) || updateParams;
-    const bool uniformsChanged = (imageShaderUniformsID != contextData->imageShaderUniformsID);
+    // (also if a parameter has another name or type: in the same program, its old uniform would keep its last value)
+    const bool mustRecompile = newContext || (imageShaderID != contextData->imageShaderID) || (language != shadertoy->language) || updateParams ||
+                               (imageShaderUniformsID != contextData->imageShaderUniformsID);
     // (the source is read after its ID: if it changes now, the next render compiles it again)
     ShaderSources sources;
     BBoxEnum bbox = eBBoxDefault;
@@ -1788,7 +1789,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     std::vector<ParamValue> paramValues(paramCount);
     for (unsigned i = 0; i < paramCount; ++i) {
         ParamValue& p = paramValues[i];
-        if (mustRecompile || uniformsChanged) {
+        if (mustRecompile) {
             _paramName[i]->getValue(p.name);
         }
         p.type = (UniformTypeEnum)_paramType[i]->getValue();
@@ -1818,7 +1819,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 
     bool aborted = abort();
     const bool offScreen = !args.openGLEnabled;
-    const bool mustCompile = mustRecompile || uniformsChanged;
     bool needsInfo;
     {
         std::lock_guard<std::mutex> lock(_rendererInfoMutex);
@@ -1834,7 +1834,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                                 setPersistentMessage(OFX::Message::eMessageError, "", message);
                                 OFX::throwSuiteStatusException(kOfxStatFailed);
                             };
-    if (mustCompile || needsInfo) {
+    if (mustRecompile || needsInfo) {
         render.emplace(*shadertoy->context);
         if (!*render) {
             failRender();
@@ -1920,8 +1920,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                 deletePasses(shadertoy);
                 break;
             }
-        }
-        if (mustCompile) {
             for (ShadertoyShader::Pass& pass : shadertoy->passes) {
                 std::fill(pass.iParamLoc, pass.iParamLoc + NBUNIFORMS, -1);
                 for (unsigned i = 0; pass.program && i < paramCount; ++i) {
