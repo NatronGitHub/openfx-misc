@@ -124,16 +124,33 @@ def new_instance(ofxh):
                 return super().get_image(time, view, bounds, plane)
             return ofxh.ImageData(self.pixels, (0, 0, W, H))
 
+    class IgnoredParam(ofxh.Param):
+        """A param that the plug-in can't set: its instanceChanged action isn't called."""
+        def __init__(self):
+            super().__init__()
+            self.sets = 0  # the number of times that the plug-in tried
+
+        def get(self, time):
+            return self.initial
+
+        def set(self, value, time=None):
+            self.sets += 1
+            raise ofxh.OfxError(ofxh.Stat.ReplyDefault)
+
     class Instance(ofxh.ImageEffectInstance):
-        def __init__(self, components):
+        def __init__(self, components, ignored):
             super().__init__()
             self.components = components  # of iChannel0
+            self.ignored = ignored  # the names of the params that the plug-in can't set
             self.project_size = self.project_extent = (W, H)
             self.project_pixel_aspect_ratio = 1.
             self.error = None  # the persistent message
 
         def new_clip_instance(self, desc, index):
             return Clip(desc.name == "iChannel0", self.components)
+
+        def new_param(self, desc):
+            return IgnoredParam() if desc.name in self.ignored else None
 
         def persistent_message(self, message_type, message_id, text):
             self.error = text
@@ -143,8 +160,8 @@ def new_instance(ofxh):
 
     instances = []
 
-    def new(components="rgba"):
-        inst = ofxh.create_instance(ofxh.get_plugin(PLUGIN), "general", Instance(components))
+    def new(components="rgba", ignored=()):
+        inst = ofxh.create_instance(ofxh.get_plugin(PLUGIN), "general", Instance(components, ignored))
         instances.append(inst)
         check(ofxh, inst.create_instance_action())
         check(ofxh, inst.get_clip_preferences_action())
@@ -465,3 +482,14 @@ def test_instances_in_turn(ofxh, new_instance, renderers):
         instances[1].close()
         for i in (2, 0):
             np.testing.assert_array_equal(render(ofxh, instances[i], gpu), expected[i])
+
+
+def test_auto_params_compiles_once(ofxh, new_instance, renderers):
+    # in a host that sets no param in a render, a render after Auto. Params tells once that it found the params of the shader
+    for gpu in renderers:
+        inst = new_instance(ignored=("imageShaderParamsUpdated",))
+        render(ofxh, inst, gpu, ONLY2, WEBGL2)
+        inst.press("autoParams")
+        for _ in range(3):
+            assert render(ofxh, inst, gpu, compiled=False) is not None
+        assert inst.param("imageShaderParamsUpdated").sets == 1

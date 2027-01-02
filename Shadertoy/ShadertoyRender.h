@@ -1676,7 +1676,8 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         std::lock_guard<std::mutex> lock(_imageShaderMutex);
         imageShaderID = _imageShaderID;
         imageShaderUniformsID = _imageShaderUniformsID;
-        updateParams = _imageShaderUpdateParams;
+        // (only once: in a host that sets no param in a render, updateExtra() waits for the user)
+        updateParams = _imageShaderUpdateParams && !_imageShaderCompiled;
     }
     // (also if a parameter has another name or type: in the same program, its old uniform would keep its last value)
     const bool mustRecompile = newContext || (imageShaderID != contextData->imageShaderID) || (language != shadertoy->language) || updateParams ||
