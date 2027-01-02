@@ -815,6 +815,25 @@ if(BUILD_TESTING)
   add_test(NAME functional_godrays_gpu_kernels COMMAND functional_godrays_gpu_kernels)
 endif()
 
+########################################################################
+# functional_shadertoy_render_queue (ctest, BUILD_TESTING): tests/shadertoy/functional/render_queue.cpp checks the order
+# of the renders of a Shadertoy with feedback on the CPU (Shadertoy/ShadertoyRenderQueue.h), which changes only the speed.
+########################################################################
+if(BUILD_TESTING)
+  find_package(Threads REQUIRED)
+  add_executable(functional_shadertoy_render_queue tests/shadertoy/functional/render_queue.cpp)
+  set_target_properties(functional_shadertoy_render_queue PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_include_directories(functional_shadertoy_render_queue PRIVATE ${PROJECT_SOURCE_DIR}/Shadertoy)
+  target_link_libraries(functional_shadertoy_render_queue PRIVATE Threads::Threads)
+  # its warnings as errors, as for functional_godrays_box_tiles
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(functional_shadertoy_render_queue PRIVATE -Wall -Wextra)
+    set_target_properties(functional_shadertoy_render_queue PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+  endif()
+  add_test(NAME functional_shadertoy_render_queue COMMAND functional_shadertoy_render_queue)
+  set_tests_properties(functional_shadertoy_render_queue PROPERTIES TIMEOUT 120) # under a second; more if a render hangs
+endif()
+
 # ofxmisc_overlay_host_test(TARGET TEST SOURCES...): a program that sends a plug-in of the build tree the actions of a
 # viewer, on hostDemo's host classes (tests/common/OverlayHost.h), and its tests, TEST_drawsuite, TEST_natron and
 # TEST_opengl: a host with a DrawSuite, Natron, and a host without a DrawSuite
