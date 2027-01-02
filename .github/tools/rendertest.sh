@@ -27,8 +27,8 @@
 # RENDERTEST_GPU=opencl, metal or cuda: also render each float render that passed (and has no --gpu=,
 # --ofx14 or --ofx11 in its arguments: the GPU renders are OFX 1.5) with hostDemo --gpu=opencl,
 # --gpu=metal or --gpu=cuda (openfx's OFX_HOSTSUPPORT_OPENCL, _METAL and _CUDA), and compare its output
-# images with the CPU render's: each sample within a relative 1e-5 with an absolute floor of 1e-6, with
-# the same class (finite, NaN, +inf or -inf). The plug-ins that don't
+# images with the CPU render's: each sample within a relative 1e-5 with an absolute floor of 1e-6 (or
+# gputol=, below), with the same class (finite, NaN, +inf or -inf). The plug-ins that don't
 # render with that API render on the CPU there, and must give the same images too; the summary counts
 # the renders done on the GPU without a CPU retry. Fails if hostDemo has no device of that API, or if
 # fewer renders than RENDERTEST_GPU_MIN (1 by default, and at least) were done on the GPU: a GPU path
@@ -113,6 +113,11 @@
 #   Invert with no channel to process; NoOp would be simpler, but its debug
 #   builds fail when rendered, since it is always an identity). Without Invert in the plug-in path
 #   (e.g. a prefix with one bundle), these renders are skipped.
+# - with RENDERTEST_GPU, a GPU sample differs from the CPU's by more than N, and by more than 1e-5 times its
+#   magnitude (gputol=N instead of 1e-6, for a known difference, such as a motion blur that takes one sample more on
+#   the GPU: say why in the test), or a render fails on the GPU and is done again on the CPU (noretry: where the
+#   plug-in knows before the render that it needs the CPU), or the times whose renders were done on the GPU,
+#   without a CPU retry, are not exactly those listed (gpuframes=T,T...);
 # - the parameters after the run (the results of an analysis: -s button presses
 #   a push button) do not have the expected value at t=0 (value:NAME=v,...),
 #   number of keys (keys:NAME=N) or first and last key times
@@ -735,7 +740,7 @@ if out0:
         elif expect == "nonconst":
             if out0["min"] == out0["max"]:
                 errors.append("t=0: constant output, expected an image")
-        elif expect.startswith("tol=") or expect.startswith("rtol="):
+        elif expect.startswith("tol=") or expect.startswith("rtol=") or expect.startswith("gputol=") or expect.startswith("gpuframes=") or expect == "noretry":
             pass
         elif expect.startswith("max="):
             want = [float(v) for v in expect[4:].split(",")]
@@ -1313,11 +1318,14 @@ unset _f
 unset -f _stage_inputs
 unset -f _tile_renders
 
-# gpu_compare ARGS...: render the float render again with hostDemo --gpu=$gpu_api (ARGS: its hostDemo
+# gpu_compare FLOOR NORETRY FRAMES ARGS...: render the float render again with hostDemo --gpu=$gpu_api (ARGS: its hostDemo
 # arguments), and compare its output images (gpu.*) with the CPU render's (out.*), as RENDERTEST_GPU says.
 # Prints "N/M renders on the GPU" (the renders of the run done on the GPU without a CPU retry), or why it
-# failed, and returns 1 on a failure.
+# failed, and returns 1 on a failure. FLOOR: the absolute difference allowed (gputol=, else 1e-6);
+# NORETRY: 1 if a CPU retry is a failure (noretry); FRAMES: the times to render on the GPU (gpuframes=), or empty.
 gpu_compare() {
+    local floor=$1 noretry=$2 frames=$3
+    shift 3
     rm -f gpu.* gpureport.json
     # (the options before the render's arguments, which may end with parameter values)
     if ! hostdemo gpurun.log --gpu="$gpu_api" --format pfm -o gpu --report gpureport.json "$@"; then
@@ -1354,16 +1362,24 @@ for c in cpu:
         bad.append("%s: another size" % g)
         continue
     diff = [(i, u, v) for i, (u, v) in enumerate(zip(a, b))
-            if cls(u) != cls(v) or (cls(u) == 0 and abs(u - v) > max(1e-5 * abs(u), 1e-6))]
+            if cls(u) != cls(v) or (cls(u) == 0 and abs(u - v) > max(1e-5 * abs(u), float(sys.argv[2])))]
     if diff:
         bad.append("%s: %d samples differ (sample %d: CPU %r, GPU %r)" % ((g, len(diff)) + diff[0]))
 if not cpu:
     bad.append("no output image")
 renders = json.load(open("gpureport.json")).get("renders", [])
 on_gpu = sum(1 for k in renders if k.get("render", {}).get(sys.argv[1]) and not k["render"].get("cpuRetry"))
+retries = sum(1 for k in renders if k.get("render", {}).get("cpuRetry"))
+if sys.argv[3] == "1" and retries:
+    bad.append("%d of %d renders failed on the GPU, and were done again on the CPU" % (retries, len(renders)))
+if sys.argv[4]:
+    cpu_times = {k.get("time") for k in renders if not k.get("render", {}).get(sys.argv[1]) or k["render"].get("cpuRetry")}
+    gpu_times = sorted({k.get("time") for k in renders} - cpu_times)
+    if gpu_times != sorted(float(t) for t in sys.argv[4].split(",")):
+        bad.append("the GPU rendered the times %s, expected %s" % (gpu_times, sys.argv[4]))
 print("; ".join(bad) if bad else "%d/%d renders on the GPU" % (on_gpu, len(renders)))
 sys.exit(1 if bad else 0)
-' "$gpu_key" | tr -d '\r'
+' "$gpu_key" "$floor" "$noretry" "$frames" | tr -d '\r'
 }
 
 # RENDERTEST_KEEP: keep the status ($1) of render $n, and its report and images if it rendered
@@ -1585,8 +1601,14 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             result=$(check report.json "$depth" "$expect" "${refs[@]}") && ok=1 || ok=0
             if [ $ok = 1 ] && [ -n "$gpu_api" ] && [ "$depth" = float ] && [[ " $args " != *" --gpu="* ]] &&
                [[ " $args " != *" --ofx14 "* ]] && [[ " $args " != *" --ofx11 "* ]]; then
+                gputol=1e-6
+                [[ "+$expect+" != *+gputol=* ]] || { gputol=${expect#*gputol=}; gputol=${gputol%%+*}; }
+                noretry=0
+                [[ "+$expect+" != *+noretry+* ]] || noretry=1
+                gpuframes=
+                [[ "+$expect+" != *+gpuframes=* ]] || { gpuframes=${expect#*gpuframes=}; gpuframes=${gpuframes%%+*}; }
                 # shellcheck disable=SC2086
-                gpu_compare -p "$id" -c "$ctx" -d "$depth" $args > gpucompare.txt && ok=1 || ok=0
+                gpu_compare "$gputol" "$noretry" "$gpuframes" -p "$id" -c "$ctx" -d "$depth" $args > gpucompare.txt && ok=1 || ok=0
                 result="$result; --gpu=$gpu_api: $(head -n 1 gpucompare.txt)"
                 [ $ok = 1 ] || tail -n +2 gpucompare.txt >> run.log
                 case "$(head -n 1 gpucompare.txt)" in 0/*) ;; [0-9]*) gpu_rendered=$((gpu_rendered + 1)) ;; esac
