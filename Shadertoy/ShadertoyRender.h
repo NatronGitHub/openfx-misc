@@ -26,6 +26,7 @@
 #include <cstring> // strstr, strchr, strlen
 #include <cstdio> // sscanf, vsnprintf, fwrite
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <algorithm>
 #include <iterator>
@@ -179,16 +180,100 @@ struct ShadertoyShader
         GLint iChannelLoc[NBINPUTS];
     };
 
+    // What a channel of a tab reads
+    struct InputImage
+    {
+        bool exists = false; // else it is black
+        GLenum target = GL_TEXTURE_2D;
+        GLuint texture = 0;
+        OfxRectI bounds = {0, 0, 0, 0};
+        bool hasMipmap = false; // made by the plug-in
+    };
+
+    // The images of the buffers. They are reused by the next buffers and frames: four 4K ones take a gigabyte, and a driver
+    // may keep the memory of a deleted texture until much later.
+    struct Buffers
+    {
+        struct Texture
+        {
+            GLuint texture;
+            int width;
+            int height;
+            bool used;
+        };
+
+        std::vector<Texture> textures;
+        // What a shader with feedback keeps for its next render: the last complete frame, and what it was computed from
+        InputImage images[NBBUFFERS];
+        std::vector<double> key; // what all the frames depend on
+        std::vector<std::vector<double> > frames; // what each frame depends on, from Start Frame to the last one
+        unsigned int sequence = 0; // ShadertoyPlugin::_sequence, if the frames depend on the inputs of the node
+    };
+
 #ifdef USE_OPENGL
     std::unique_ptr<OFX::OGLContext> context; // the one of this language, made by the first render
-    bool renderFailed = false; // the persistent message says so
 #endif
     ShadertoyPlugin::ShaderLanguageEnum language = ShadertoyPlugin::eShaderLanguageWebGL1; // the language of the last compilation
     std::string error; // the persistent message of the last compilation, if it failed
     Pass passes[NBTABS]; // by TabEnum
+    Buffers buffers;
 };
 
-// Delete the GL programs of a shader, in the context that owns them, which is current.
+// A texture for the image of a buffer, of any value. The context of the buffers is current in these functions.
+static
+GLuint
+acquireTexture(ShadertoyShader::Buffers& buffers,
+               int width,
+               int height)
+{
+    for (ShadertoyShader::Buffers::Texture& t : buffers.textures) {
+        if ( !t.used && (t.width == width) && (t.height == height) ) {
+            t.used = true;
+
+            return t.texture;
+        }
+    }
+    // the unused ones have the size of another render scale or bounding box
+    for (std::size_t i = buffers.textures.size(); i-- > 0;) {
+        if (!buffers.textures[i].used) {
+            glDeleteTextures(1, &buffers.textures[i].texture);
+            buffers.textures.erase(buffers.textures.begin() + i);
+        }
+    }
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    buffers.textures.push_back({texture, width, height, true});
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F_ARB, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    return texture;
+}
+
+static
+void
+recycleTexture(ShadertoyShader::Buffers& buffers,
+               GLuint texture)
+{
+    for (ShadertoyShader::Buffers::Texture& t : buffers.textures) {
+        if (t.texture == texture) {
+            t.used = false;
+        }
+    }
+}
+
+static
+void
+releaseBuffers(ShadertoyShader::Buffers& buffers)
+{
+    for (const ShadertoyShader::Buffers::Texture& t : buffers.textures) {
+        glDeleteTextures(1, &t.texture);
+    }
+    buffers = ShadertoyShader::Buffers();
+}
+
+// Delete the GL programs and the buffers of a shader, in the context that owns them, which is current.
 static
 void
 deletePasses(ShadertoyShader* shader)
@@ -197,6 +282,7 @@ deletePasses(ShadertoyShader* shader)
         glDeleteProgram(pass.program); // (0 is ignored)
         pass.program = 0;
     }
+    releaseBuffers(shader->buffers);
 }
 
 // The same, from any context: deleting the ShadertoyShader alone would leak them.
@@ -216,6 +302,7 @@ deleteShaderPrograms(ShadertoyShader* shader)
         for (ShadertoyShader::Pass& pass : shader->passes) {
             pass.program = 0; // the host has deleted its context, or will
         }
+        shader->buffers = ShadertoyShader::Buffers();
 
         return;
     }
@@ -1406,6 +1493,10 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         inputEnable[i] = _inputEnable[i]->getValue();
     }
 
+    bool inputConnected[NBINPUTS];
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        inputConnected[i] = inputEnable[i] && _srcClips[i] && _srcClips[i]->isConnected();
+    }
     OFX::auto_ptr<const OFX::ImageBase> src[NBINPUTS];
     const OFX::Image* srcImage[NBINPUTS];
     const OFX::Texture* srcTexture[NBINPUTS];
@@ -1414,7 +1505,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     if (args.openGLEnabled) {
         // (OpenGL direct rendering only)
         for (unsigned i = 0; i < NBINPUTS; ++i) {
-            srcTexture[i] = ( ( inputEnable[i] && _srcClips[i] && _srcClips[i]->isConnected() ) ?
+            srcTexture[i] = ( inputConnected[i] ?
                              loadInputTexture(*_srcClips[i], time) : 0 );
             src[i].reset(srcTexture[i]);
             srcImage[i] = NULL;
@@ -1424,7 +1515,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     {
         // (OpenGL off-screen rendering or OSMesa)
         for (unsigned i = 0; i < NBINPUTS; ++i) {
-            srcImage[i] = ( ( inputEnable[i] && _srcClips[i] && _srcClips[i]->isConnected() ) ?
+            srcImage[i] = ( inputConnected[i] ?
                            _srcClips[i]->fetchImage(time) : 0 );
             src[i].reset(srcImage[i]);
             srcTexture[i] = NULL;
@@ -1564,6 +1655,16 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         rgba.resize( (std::size_t)w * h * 4 * bytesPerSample(type) );
     }
 #ifdef USE_OSMESA
+    // The renders of a shader with feedback wait in turn, and use the same context, the last of the list: in another one,
+    // each would replay the frames. (_feedback may not be up to date: the image is the same, but it takes longer.)
+    std::unique_lock<std::timed_mutex> feedbackLock(_feedbackMutex, std::defer_lock);
+    if (_feedback & kFeedback) {
+        while ( !feedbackLock.try_lock_for( std::chrono::milliseconds(20) ) ) {
+            if ( abort() ) {
+                return;
+            }
+        }
+    }
     /* Allocate the image buffer */
     OSMesaPrivate *osmesa;
     {
@@ -1637,7 +1738,10 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         bufferRowLength = w;
         bufferYUp = true;
     }
-    osmesa->setContext(GL_RGBA, depthBits, type, stencilBits, accumBits, cpuDriver, buffer, w, h, bufferRowLength, bufferYUp);
+    const auto makeCurrent = [&]() {
+                                 osmesa->setContext(GL_RGBA, depthBits, type, stencilBits, accumBits, cpuDriver, buffer, w, h, bufferRowLength, bufferYUp);
+                             };
+    makeCurrent();
 #endif // ifdef USE_OSMESA
 
 #ifdef USE_OPENGL
@@ -1650,9 +1754,14 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         // which was returned by kOfxActionOpenGLContextAttached
         contextData = (OpenGLContextData*)args.openGLContextData;
     }
-    std::unique_lock<std::mutex> contextDataLock(_openGLContextDataMutex, std::defer_lock);
+    std::unique_lock<std::timed_mutex> contextDataLock(_openGLContextDataMutex, std::defer_lock);
     if (!args.openGLContextData) {
-        contextDataLock.lock(); // (released before the calls that may wait for the host's main thread, CP.22)
+        // (released before the calls that may wait for the host's main thread, CP.22)
+        while ( !contextDataLock.try_lock_for( std::chrono::milliseconds(20) ) ) {
+            if ( abort() ) {
+                return; // (the other render may compute many frames)
+            }
+        }
     }
 #endif
 #ifdef USE_OSMESA
@@ -1677,7 +1786,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         shadertoy->context.reset(); // give back its GPU memory first
         shadertoy->context = createOpenGLContext(language, error);
         if (!shadertoy->context) {
-            contextDataLock = std::unique_lock<std::mutex>();
+            contextDataLock = std::unique_lock<std::timed_mutex>();
             setPersistentMessage(OFX::Message::eMessageError, "", languageName + error);
             OFX::throwSuiteStatusException(kOfxStatFailed);
         }
@@ -1722,119 +1831,144 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     if (fps <= 0) {
         fps = 1.;
     }
-    GLfloat t = (GLfloat)(time / fps);
     const OfxPointD& rs = args.renderScale;
-    OfxRectI dstBoundsFull;
-    OFX::Coords::toPixelEnclosing(_dstClip->getRegionOfDefinition(time), rs, _dstClip->getPixelAspectRatio(), &dstBoundsFull);
-    GLfloat mouse[4];
-    {
-        // mouse parameters, see:
-        // https://www.shadertoy.com/view/Mss3zH
-        // https://www.shadertoy.com/view/4sf3RN
-        // https://www.shadertoy.com/view/XsGSDz
-
-        double x, y, xc, yc;
-        if ( !_mouseParams->getValueAtTime(time) ) {
-            x = y = xc = yc = 0.;
-        } else {
-            _mousePosition->getValueAtTime(time, x, y);
-            _mouseClick->getValueAtTime(time, xc, yc);
-            if ( !_mousePressed->getValueAtTime(time) ) {
-                // negative is mouse released
-                // see https://github.com/beautypi/shadertoy-iOS-v2/blob/a852d8fd536e0606377a810635c5b654abbee623/shadertoy/ShaderCanvasViewController.m#L315
-                xc = -xc;
-                yc = -yc;
-            }
-        }
-        mouse[0] = (GLfloat)(x * rs.x);
-        mouse[1] = (GLfloat)(y * rs.y);
-        mouse[2] = (GLfloat)(xc * rs.x);
-        mouse[3] = (GLfloat)(yc * rs.y);
-    }
-    GLfloat date[4];
-    {
-        // https://www.shadertoy.com/view/4sf3RN
-        // month starts at 0
-        // day starts at 1
-        // time in seconds is from 0 to 86400 (24*60*60)
-        // do not use the current date, as it may generate a different image at each render
-        double year, month, day, seconds;
-        _date->getValueAtTime(time, year, month, day, seconds);
-        year = std::floor(year);
-        month = std::floor(month);
-        day = std::floor(day);
-        seconds += t;
-        int dayincr = (int)std::floor(seconds / (24*60*60));
-        seconds = seconds - dayincr * (24*60*60);
-        day += dayincr;
-        if (month == 0 || // jan
-            month == 2 || // mar
-            month == 4 || // mai
-            month == 6 || // jul
-            month == 7 || // aug
-            month == 9 || // oct
-            month == 11) { // dec
-            if (day > 31) {
-                day -= 31;
-                month = ((int)month + 1) % 12;
-            }
-        } else if (month == 3 || // apr
-                   month == 5 || // jun
-                   month == 8 || // sep
-                   month == 10) { // nov
-            if (day > 30) {
-                day -= 30;
-                month = ((int)month + 1) % 12;
-            }
-        } else if (month == 1) { // feb
-            if (day > 28) { // don't care about leap years
-                day -= 28;
-                month = ((int)month + 1) % 12;
-            }
-        }
-        date[0] = (GLfloat)year;
-        date[1] = (GLfloat)month;
-        date[2] = (GLfloat)day;
-        date[3] = (GLfloat)seconds;
-    }
     struct ParamValue
     {
-        std::string name; // (only if the uniforms must be found again)
-        UniformTypeEnum type = eUniformTypeNone;
         int i = 0; // bool, int
         double f[4] = {0., 0., 0., 0.}; // float, vec2, vec3, vec4
     };
     const unsigned paramCount = (unsigned)(std::max)( 0, (std::min)(_paramCount->getValue(), (int)_paramType.size()) );
-    std::vector<ParamValue> paramValues(paramCount);
+    std::vector<UniformTypeEnum> paramTypes(paramCount);
+    std::vector<std::string> paramNames(paramCount);
     for (unsigned i = 0; i < paramCount; ++i) {
-        ParamValue& p = paramValues[i];
         if (mustRecompile) {
-            _paramName[i]->getValue(p.name);
+            _paramName[i]->getValue(paramNames[i]);
         }
-        p.type = (UniformTypeEnum)_paramType[i]->getValue();
-        switch (p.type) {
-        case eUniformTypeNone:
-            break;
-        case eUniformTypeBool:
-            p.i = _paramValueBool[i]->getValue();
-            break;
-        case eUniformTypeInt:
-            p.i = _paramValueInt[i]->getValue();
-            break;
-        case eUniformTypeFloat:
-            p.f[0] = _paramValueFloat[i]->getValue();
-            break;
-        case eUniformTypeVec2:
-            _paramValueVec2[i]->getValue(p.f[0], p.f[1]);
-            break;
-        case eUniformTypeVec3:
-            _paramValueVec3[i]->getValue(p.f[0], p.f[1], p.f[2]);
-            break;
-        case eUniformTypeVec4:
-            _paramValueVec4[i]->getValue(p.f[0], p.f[1], p.f[2], p.f[3]);
-            break;
-        }
+        paramTypes[i] = (UniformTypeEnum)_paramType[i]->getValue();
     }
+    // What a frame reads from the host, besides the images
+    struct FrameValues
+    {
+        double time = 0.;
+        OfxRectI bounds = {0, 0, 0, 0}; // of the whole output
+        GLfloat mouse[4] = {0.f, 0.f, 0.f, 0.f};
+        GLfloat date[4] = {0.f, 0.f, 0.f, 0.f};
+        std::vector<ParamValue> params;
+    };
+    struct FrameUses
+    {
+        bool mouse = true;
+        bool date = true;
+        std::vector<bool> params;
+    };
+    const auto readFrame = [&](double frameTime, const FrameUses& uses) {
+        FrameValues frame;
+        frame.time = frameTime;
+        OFX::Coords::toPixelEnclosing(_dstClip->getRegionOfDefinition(frameTime), rs, _dstClip->getPixelAspectRatio(), &frame.bounds);
+        if (uses.mouse) {
+            // mouse parameters, see:
+            // https://www.shadertoy.com/view/Mss3zH
+            // https://www.shadertoy.com/view/4sf3RN
+            // https://www.shadertoy.com/view/XsGSDz
+
+            double x, y, xc, yc;
+            if ( !_mouseParams->getValueAtTime(frameTime) ) {
+                x = y = xc = yc = 0.;
+            } else {
+                _mousePosition->getValueAtTime(frameTime, x, y);
+                _mouseClick->getValueAtTime(frameTime, xc, yc);
+                if ( !_mousePressed->getValueAtTime(frameTime) ) {
+                    // negative is mouse released
+                    // see https://github.com/beautypi/shadertoy-iOS-v2/blob/a852d8fd536e0606377a810635c5b654abbee623/shadertoy/ShaderCanvasViewController.m#L315
+                    xc = -xc;
+                    yc = -yc;
+                }
+            }
+            frame.mouse[0] = (GLfloat)(x * rs.x);
+            frame.mouse[1] = (GLfloat)(y * rs.y);
+            frame.mouse[2] = (GLfloat)(xc * rs.x);
+            frame.mouse[3] = (GLfloat)(yc * rs.y);
+        }
+        if (uses.date) {
+            // https://www.shadertoy.com/view/4sf3RN
+            // month starts at 0
+            // day starts at 1
+            // time in seconds is from 0 to 86400 (24*60*60)
+            // do not use the current date, as it may generate a different image at each render
+            double year, month, day, seconds;
+            _date->getValueAtTime(frameTime, year, month, day, seconds);
+            year = std::floor(year);
+            month = std::floor(month);
+            day = std::floor(day);
+            seconds += (GLfloat)(frameTime / fps);
+            int dayincr = (int)std::floor(seconds / (24*60*60));
+            seconds = seconds - dayincr * (24*60*60);
+            day += dayincr;
+            if (month == 0 || // jan
+                month == 2 || // mar
+                month == 4 || // mai
+                month == 6 || // jul
+                month == 7 || // aug
+                month == 9 || // oct
+                month == 11) { // dec
+                if (day > 31) {
+                    day -= 31;
+                    month = ((int)month + 1) % 12;
+                }
+            } else if (month == 3 || // apr
+                       month == 5 || // jun
+                       month == 8 || // sep
+                       month == 10) { // nov
+                if (day > 30) {
+                    day -= 30;
+                    month = ((int)month + 1) % 12;
+                }
+            } else if (month == 1) { // feb
+                if (day > 28) { // don't care about leap years
+                    day -= 28;
+                    month = ((int)month + 1) % 12;
+                }
+            }
+            frame.date[0] = (GLfloat)year;
+            frame.date[1] = (GLfloat)month;
+            frame.date[2] = (GLfloat)day;
+            frame.date[3] = (GLfloat)seconds;
+        }
+        frame.params.resize(paramCount);
+        for (unsigned i = 0; i < paramCount; ++i) {
+            if (!uses.params[i]) {
+                continue;
+            }
+            ParamValue& p = frame.params[i];
+            switch (paramTypes[i]) {
+            case eUniformTypeNone:
+                break;
+            case eUniformTypeBool:
+                p.i = _paramValueBool[i]->getValueAtTime(frameTime);
+                break;
+            case eUniformTypeInt:
+                p.i = _paramValueInt[i]->getValueAtTime(frameTime);
+                break;
+            case eUniformTypeFloat:
+                p.f[0] = _paramValueFloat[i]->getValueAtTime(frameTime);
+                break;
+            case eUniformTypeVec2:
+                _paramValueVec2[i]->getValueAtTime(frameTime, p.f[0], p.f[1]);
+                break;
+            case eUniformTypeVec3:
+                _paramValueVec3[i]->getValueAtTime(frameTime, p.f[0], p.f[1], p.f[2]);
+                break;
+            case eUniformTypeVec4:
+                _paramValueVec4[i]->getValueAtTime(frameTime, p.f[0], p.f[1], p.f[2], p.f[3]);
+                break;
+            }
+        }
+
+        return frame;
+    };
+    FrameUses allUses;
+    allUses.params.assign(paramCount, true);
+    const FrameValues frame = readFrame(time, allUses); // of this render
 
     bool aborted = abort();
     const bool offScreen = !args.openGLEnabled;
@@ -1845,13 +1979,22 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     }
 #ifdef USE_OPENGL
     std::optional<OFX::OGLRender> render; // the context is the one of the language, not the host's, until it is reset
+#endif
+    RenderObjects objects; // (destroyed before render)
+    // The next render that succeeds clears this message
+    const auto failWithMessage = [&](const std::string& message) {
+                                     objects.release();
+#ifdef USE_OPENGL
+                                     render.reset(); // the host's context and state are needed to call its functions
+                                     contextDataLock = std::unique_lock<std::timed_mutex>();
+#endif
+                                     _renderFailed = true;
+                                     setPersistentMessage(OFX::Message::eMessageError, "", message);
+                                     OFX::throwSuiteStatusException(kOfxStatFailed);
+                                 };
+#ifdef USE_OPENGL
     const auto failRender = [&]() {
-                                const std::string message = languageName + "the OpenGL render failed: " + render->error();
-                                render.reset();
-                                shadertoy->renderFailed = true;
-                                contextDataLock = std::unique_lock<std::mutex>();
-                                setPersistentMessage(OFX::Message::eMessageError, "", message);
-                                OFX::throwSuiteStatusException(kOfxStatFailed);
+                                failWithMessage( languageName + "the OpenGL render failed: " + render->error() );
                             };
     if (mustRecompile || needsInfo) {
         render.emplace(*shadertoy->context);
@@ -1881,8 +2024,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     std::string compileError; // set on failure; "" if there is no compiler log to show
     std::string compileMessage; // the persistent message
     bool compileFailed = false;
-    bool tabUsed[NBTABS] = {}; // by Image, directly or not
-    int lastReader[NBBUFFERS] = {}; // the last tab that reads each buffer
+    TabGraph graph;
     do {
         std::lock_guard<std::mutex> lock(_imageShaderMutex);
         contextData->imageShaderID = imageShaderID;
@@ -1942,33 +2084,22 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
             for (ShadertoyShader::Pass& pass : shadertoy->passes) {
                 std::fill(pass.iParamLoc, pass.iParamLoc + NBUNIFORMS, -1);
                 for (unsigned i = 0; pass.program && i < paramCount; ++i) {
-                    if ( !paramValues[i].name.empty() ) {
-                        pass.iParamLoc[i] = glGetUniformLocation( pass.program, paramValues[i].name.c_str() );
+                    if ( !paramNames[i].empty() ) {
+                        pass.iParamLoc[i] = glGetUniformLocation( pass.program, paramNames[i].c_str() );
                     }
                 }
             }
         }
         // the tabs to render: Image, and the buffers that they read
-        tabUsed[eTabImage] = true;
-        for (int tab = eTabImage; tab >= 0 && !compileFailed; --tab) {
-            for (unsigned i = 0; tabUsed[tab] && i < NBINPUTS; ++i) {
+        int reads[NBTABS][NBINPUTS];
+        for (int tab = 0; tab < NBTABS; ++tab) {
+            for (unsigned i = 0; i < NBINPUTS; ++i) {
                 const int buffer = channels[tab][i].input - NBINPUTS;
-                if ( (buffer < 0) || (shadertoy->passes[tab].iChannelLoc[i] < 0) || !shadertoy->passes[buffer].program ) {
-                    continue;
-                }
-                if (buffer >= tab) {
-                    compileFailed = true;
-                    compileMessage = std::string(tabName(tab)) + " reads " + tabName(buffer) + " in iChannel" + (char)('0' + i) +
-                                     ", which is its image of the previous frame: this is not supported yet";
-                    break;
-                }
-                tabUsed[buffer] = true;
-                lastReader[buffer] = (std::max)(lastReader[buffer], tab);
+                const bool isRead = (shadertoy->passes[tab].iChannelLoc[i] >= 0) && ( (buffer < 0) || shadertoy->passes[buffer].program );
+                reads[tab][i] = isRead ? channels[tab][i].input : -1;
             }
         }
-        if (compileFailed) {
-            break;
-        }
+        graph = getTabGraph(reads);
         if (mustRecompile) {
             // (if the source was compiled again meanwhile, the next render does this)
             const bool isLatest = (imageShaderID == _imageShaderID);
@@ -1977,14 +2108,14 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                 params.bbox = bbox; // (the source may override it)
                 getBboxInfo( (sources[eTabImage] + '\n' + sources[eTabCommon]).c_str(), params.bbox );
                 for (int tab = 0; tab < NBTABS; ++tab) {
-                    if (tabUsed[tab]) {
+                    if (graph.used[tab]) {
                         listShaderParams(shadertoy->passes[tab].program, (sources[eTabCommon] + '\n' + sources[tab]).c_str(), isWebGL2, params);
                     }
                 }
                 // the inputs of the node: their labels are those of Image, else of the first buffer that gives one
                 for (int n = 0; n < NBTABS; ++n) {
                     const int tab = (n == 0) ? (int)eTabImage : n - 1;
-                    for (unsigned i = 0; tabUsed[tab] && i < NBINPUTS; ++i) {
+                    for (unsigned i = 0; graph.used[tab] && i < NBINPUTS; ++i) {
                         if (shadertoy->passes[tab].iChannelLoc[i] < 0) {
                             continue;
                         }
@@ -2017,7 +2148,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 #endif
     if (compileFailed) {
 #ifdef USE_OPENGL
-        contextDataLock = std::unique_lock<std::mutex>();
+        contextDataLock = std::unique_lock<std::timed_mutex>();
 #endif
         setPersistentMessage(OFX::Message::eMessageError, "", compileMessage);
         if ( !compileError.empty() ) {
@@ -2026,149 +2157,35 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         OFX::throwSuiteStatusException(kOfxStatFailed);
     }
 
-    // the inputs of the node that the shader reads
-    bool srcUsed[NBINPUTS] = {};
-    [[maybe_unused]] bool srcMipmap[NBINPUTS] = {};
-    for (int tab = 0; tab < NBTABS; ++tab) {
-        for (unsigned i = 0; tabUsed[tab] && i < NBINPUTS; ++i) {
-            const int input = channels[tab][i].input;
-            if ( (shadertoy->passes[tab].iChannelLoc[i] >= 0) && (input < NBINPUTS) && src[input].get() ) {
-                srcUsed[input] = true;
-                srcMipmap[input] = srcMipmap[input] || (channels[tab][i].filter == eFilterMipmap) || (channels[tab][i].filter == eFilterAnisotropic);
-            }
-        }
+    const float maxAniso = contextData->maxAnisoMax; // 0 if there is none
+    GLuint bufferFramebuffer = 0;
+    const bool usesBuffers = std::any_of(graph.used, graph.used + NBBUFFERS, [](bool used) { return used; });
+    const int firstFrame = graph.hasFeedback ? _startFrame->getValue() : 0; // of iFrame and iTime
+    bool keepsBuffer[NBBUFFERS] = {}; // for the next frame, or to render Image again
+    for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+        keepsBuffer[buffer] = graph.hasFeedback && graph.used[buffer] && (graph.readsPrevious[buffer] || graph.lastReader[buffer] == eTabImage);
     }
 
-#ifdef USE_OPENGL
-    std::vector<OFX::OGLInput> inputs(NBINPUTS);
-    for (unsigned i = 0; i < NBINPUTS; ++i) {
-        if (srcUsed[i]) {
-            inputs[i].target = srcTarget[i];
-            inputs[i].index = srcIndex[i];
-            inputs[i].isAlpha = (format == GL_ALPHA);
-            inputs[i].mipmap = srcMipmap[i];
-        }
-    }
-    if (offScreen) {
-        render.emplace(*shadertoy->context);
-    } else {
-        render.emplace(*shadertoy->context, w, h, inputs);
-    }
-    if (!*render) {
-        failRender();
-    }
-#endif
-    RenderObjects objects; // (destroyed before render)
-    if (offScreen) {
-        // (OpenGL off-screen rendering or OSMesa)
-        // load the source image into a texture
+    // Load an input of the node into a texture (OpenGL off-screen rendering or OSMesa)
+    const auto loadInput = [&](GLenum target, const OFX::Image& image) {
+        const GLuint texture = objects.newTexture();
+        const bool isAlpha = (image.getPixelComponents() == OFX::ePixelComponentAlpha);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glActiveTexture(GL_TEXTURE0);
-
-#ifdef USE_OPENGL
-        // create a framebuffer to render to (OpenGL off-screen rendering only)
-        // see https://www.khronos.org/opengl/wiki/Framebuffer_Object_Extension_Examples
-        OfxRectI dstBounds = dst->getBounds();
-        const GLuint dstIndex = objects.newTexture();
-        assert(dstIndex > 0);
-        glBindTexture(GL_TEXTURE_2D, dstIndex);
-        glTexImage2D(GL_TEXTURE_2D, 0, textureInternalFormat(GL_RGBA, type), dstBounds.x2 - dstBounds.x1,
-                     dstBounds.y2 - dstBounds.y1, 0, GL_RGBA, type, NULL);
-        //-------------------------
-        const GLuint dstFrameBuffer = objects.newFramebuffer();
-        glBindFramebuffer(GL_FRAMEBUFFER, dstFrameBuffer);
-        //Attach 2D texture to this FBO
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dstIndex, 0);
-        //-------------------------
-        // Optional: also create a depth texture and attach it to GL_DEPTH_ATTACHMENT here
-#     ifdef USE_DEPTH
-        const GLuint dstDepthBuffer = objects.newRenderbuffer();
-        glBindRenderbuffer(GL_RENDERBUFFER_EXT, dstDepthBuffer);
-        glRenderbufferStorage(GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT24, dstBounds.x2 - dstBounds.x1, dstBounds.y2 - dstBounds.y1);
-        //-------------------------
-        //Attach depth buffer to FBO
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, dstDepthBuffer);
-#     endif
-        //-------------------------
-        //Does the GPU support current FBO configuration?
-        GLenum status;
-        status = glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT);
-        switch(status) {
-        case GL_FRAMEBUFFER_COMPLETE:
-            DPRINT( ("TestOpenGL: framebuffer attachment complete!\n") );
-            break;
-        default:
-            OFX::throwSuiteStatusException(kOfxStatFailed);
+        glBindTexture(target, texture);
+        if (isWebGL2 && isAlpha) {
+            // no alpha-only textures in a core-profile context: a red one, read as an alpha-only one
+            const GLint swizzle[] = {GL_ZERO, GL_ZERO, GL_ZERO, GL_RED};
+            glTexParameteriv(target, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+            loadTexture(target, (type == GL_FLOAT) ? GL_R32F : (type == GL_UNSIGNED_SHORT) ? GL_R16 : GL_R8, GL_RED, type, image);
+        } else {
+            const GLenum components = isAlpha ? GL_ALPHA : GL_RGBA;
+            loadTexture(target, textureInternalFormat(components, type), components, type, image);
         }
-        //-------------------------
-        //and now you can render to GL_TEXTURE_2D
-        GLenum buf = GL_COLOR_ATTACHMENT0;
-        glDrawBuffers(1, &buf);
-        render->setOutput(dstFrameBuffer, w, h);
+        glBindTexture(target, 0);
 
-        glCheckError();
-#endif
-
-        // Non-power-of-two textures are supported if the GL version is 2.0 or greater, or if the implementation exports the GL_ARB_texture_non_power_of_two extension. (Mesa does, of course)
-        for (unsigned i = 0; i < NBINPUTS; ++i) {
-            if (srcUsed[i]) {
-                srcIndex[i] = objects.newTexture();
-                glBindTexture(srcTarget[i], srcIndex[i]);
-                if (isWebGL2 && format == GL_ALPHA) {
-                    // no alpha-only textures in a core-profile context: a red one, read as an alpha-only one
-                    const GLint swizzle[] = {GL_ZERO, GL_ZERO, GL_ZERO, GL_RED};
-                    glTexParameteriv(srcTarget[i], GL_TEXTURE_SWIZZLE_RGBA, swizzle);
-                    loadTexture(srcTarget[i], (type == GL_FLOAT) ? GL_R32F : (type == GL_UNSIGNED_SHORT) ? GL_R16 : GL_R8, GL_RED, type, *srcImage[i]);
-                } else {
-                    loadTexture(srcTarget[i], textureInternalFormat(format, type), format, type, *srcImage[i]);
-                }
-                glBindTexture(srcTarget[i], 0);
-            }
-        }
-        glCheckError();
-    }
-
-    const float maxAniso = contextData->maxAnisoMax; // 0 if there is none
-
-    //--------------------------------------------
-    // START of the actual OpenGL rendering code
-
-    // What the channels of the tabs can read: the inputs of the node, then the buffers, by the number of TabChannel::input
-    struct InputImage
-    {
-        bool exists = false; // else it is black
-        GLenum target = GL_TEXTURE_2D;
-        GLuint texture = 0;
-        OfxRectI bounds = {0, 0, 0, 0};
-        bool hasMipmap = false; // made by this render
+        return texture;
     };
-    InputImage images[NBINPUTS + NBBUFFERS];
-    for (unsigned i = 0; i < NBINPUTS; ++i) {
-        InputImage& image = images[i];
-        image.target = srcTarget[i];
-        image.texture = srcIndex[i];
-        image.exists = (src[i].get() != NULL);
-        if (image.exists) {
-            image.bounds = src[i]->getBounds();
-        }
-    }
-    for (int tab = 0; tab < NBBUFFERS; ++tab) {
-        if (shadertoy->passes[tab].program) {
-            // a tab may use the size of a buffer that it doesn't read, and that is then not rendered
-            images[NBINPUTS + tab].exists = true;
-            images[NBINPUTS + tab].bounds = dstBoundsFull;
-        }
-    }
-    const int fullWidth = dstBoundsFull.x2 - dstBoundsFull.x1;
-    const int fullHeight = dstBoundsFull.y2 - dstBoundsFull.y1;
-
-    // the textures of the buffers that the next tabs don't read, for the next buffers: four 4K ones take a gigabyte (a
-    // driver may keep the memory of a deleted texture until much later)
-    std::vector<GLuint> freeTextures;
-    GLuint bufferFramebuffer = 0;
-    if ( std::any_of(tabUsed, tabUsed + NBBUFFERS, [](bool used) { return used; }) ) {
-        bufferFramebuffer = objects.newFramebuffer();
-    }
 
     const auto hostAborts = [&]() {
 #ifdef USE_OPENGL
@@ -2178,39 +2195,29 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                                 return abort();
 #endif
                             };
-    for (int tab = 0; tab < NBTABS && !aborted; ++tab) {
-        if (!tabUsed[tab]) {
-            continue;
-        }
+    // Render a tab of a frame, in the OGLRender and the framebuffer of the caller. For a buffer, its image in images, which
+    // has the inputs of the node and the buffers by the number of TabChannel::input, becomes the new one.
+    const auto renderTab = [&](int tab, const FrameValues& frame, ShadertoyShader::InputImage* images) {
         const ShadertoyShader::Pass& pass = shadertoy->passes[tab];
         const bool isBuffer = (tab != eTabImage);
+        const int fullWidth = frame.bounds.x2 - frame.bounds.x1;
+        const int fullHeight = frame.bounds.y2 - frame.bounds.y1;
+        const GLfloat t = (GLfloat)( (frame.time - firstFrame) / fps );
+        ShadertoyShader::InputImage image; // of the buffer: the tab may read its previous one
         // the size of what is drawn: a buffer is rendered whole, since the next tabs may read any pixel
         const int width = isBuffer ? fullWidth : w;
         const int height = isBuffer ? fullHeight : h;
         if (isBuffer) {
-            InputImage& image = images[NBINPUTS + tab];
-            if ( freeTextures.empty() ) {
-                image.texture = objects.newTexture();
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(image.target, image.texture);
-                glTexImage2D(image.target, 0, GL_RGBA32F_ARB, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-                glBindTexture(image.target, 0);
-            } else {
-                image.texture = freeTextures.back();
-                freeTextures.pop_back();
-            }
+            image.exists = true;
+            image.bounds = frame.bounds;
+            image.texture = acquireTexture(shadertoy->buffers, width, height);
             glBindFramebuffer(GL_FRAMEBUFFER, bufferFramebuffer);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, image.target, image.texture, 0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-                objects.release();
-#ifdef USE_OPENGL
-                render.reset(); // the host's context and state are needed to call its functions
-                contextDataLock = std::unique_lock<std::mutex>();
-#endif
-                setPersistentMessage(OFX::Message::eMessageError, "", std::string(tabName(tab)) + ": an image of " +
-                                     unsignedToString( (unsigned int)width ) + 'x' + unsignedToString( (unsigned int)height ) +
-                                     " can't be rendered (it is too large, or there is not enough memory)");
-                OFX::throwSuiteStatusException(kOfxStatFailed);
+                releaseBuffers(shadertoy->buffers);
+                failWithMessage( std::string(tabName(tab)) + ": an image of " +
+                                 unsignedToString( (unsigned int)width ) + 'x' + unsignedToString( (unsigned int)height ) +
+                                 " can't be rendered (it is too large, or there is not enough memory)" );
             }
             glViewport(0, 0, width, height);
         } else if (bufferFramebuffer) {
@@ -2264,7 +2271,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         }
         if (pass.iFrameLoc >= 0) {
             // iFrame is an int: glUniform1f() is an error (GL_INVALID_OPERATION), which left it at 0
-            glUniform1i (pass.iFrameLoc, (GLint)std::floor(time));
+            glUniform1i (pass.iFrameLoc, (GLint)std::floor(frame.time - firstFrame));
         }
         if (pass.iChannelTimeLoc >= 0) {
             GLfloat tv[NBINPUTS];
@@ -2284,13 +2291,13 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
             glUniform3fv(pass.iChannelResolutionLoc, NBINPUTS, rv);
         }
         if (pass.iMouseLoc >= 0) {
-            glUniform4fv(pass.iMouseLoc, 1, mouse);
+            glUniform4fv(pass.iMouseLoc, 1, frame.mouse);
         }
         for (unsigned i = 0; i < paramCount; ++i) {
             const GLint location = pass.iParamLoc[i];
             if (location >= 0) {
-                const ParamValue& p = paramValues[i];
-                switch (p.type) {
+                const ParamValue& p = frame.params[i];
+                switch (paramTypes[i]) {
                 case eUniformTypeNone:
                     break;
                 case eUniformTypeBool:
@@ -2314,7 +2321,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         }
         glCheckError();
         for (unsigned i = 0; i < NBINPUTS; ++i) {
-            InputImage& image = images[channels[tab][i].input];
+            ShadertoyShader::InputImage& image = images[channels[tab][i].input];
             const FilterEnum filter = channels[tab][i].filter;
             const WrapEnum wrap = channels[tab][i].wrap;
             const bool hasMipmap = (filter == eFilterMipmap) || (filter == eFilterAnisotropic);
@@ -2373,7 +2380,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         }
         glCheckError();
         if (pass.iDateLoc >= 0) {
-            glUniform4fv(pass.iDateLoc, 1, date);
+            glUniform4fv(pass.iDateLoc, 1, frame.date);
         }
         if (pass.iSampleRateLoc >= 0) {
             glUniform1f(pass.iSampleRateLoc, 44100);
@@ -2383,8 +2390,8 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
             // (gl_FragCoord starts at the corner of the viewport, which a host may have put anywhere)
             GLint viewport[4] = {0, 0, 0, 0};
             glGetIntegerv(GL_VIEWPORT, viewport);
-            glUniform2f(pass.ifFragCoordOffsetUniformLoc, (GLfloat)( (isBuffer ? 0 : renderWindow.x1 - dstBoundsFull.x1) - viewport[0] ), (GLfloat)( (isBuffer ? 0 : renderWindow.y1 - dstBoundsFull.y1) - viewport[1] ));
-            //DPRINT(("offset=%d,%d\n",(int)(renderWindow.x1 - dstBoundsFull.x1), (int)(renderWindow.y1 - dstBoundsFull.y1)));
+            glUniform2f(pass.ifFragCoordOffsetUniformLoc, (GLfloat)( (isBuffer ? 0 : renderWindow.x1 - frame.bounds.x1) - viewport[0] ), (GLfloat)( (isBuffer ? 0 : renderWindow.y1 - frame.bounds.y1) - viewport[1] ));
+            //DPRINT(("offset=%d,%d\n",(int)(renderWindow.x1 - frame.bounds.x1), (int)(renderWindow.y1 - frame.bounds.y1)));
         }
         if (pass.iRenderScaleLoc >= 0) {
             glUniform2f(pass.iRenderScaleLoc, (GLfloat)rs.x, (GLfloat)rs.y);
@@ -2394,7 +2401,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
             rv[0] = (GLfloat)images[channels[tab][0].input].bounds.x1; // (0 without an image)
             rv[1] = (GLfloat)images[channels[tab][0].input].bounds.y1;
             for (unsigned i = 1; i < NBINPUTS; ++i) {
-                const InputImage& image = images[channels[tab][i].input];
+                const ShadertoyShader::InputImage& image = images[channels[tab][i].input];
                 if (image.exists) {
                     rv[i * 2] = (GLfloat)image.bounds.x1 - rv[0];
                     rv[i * 2 + 1] = (GLfloat)image.bounds.y1 - rv[1];
@@ -2497,11 +2504,393 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         glPopAttrib();
 #endif
         for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
-            if ( tabUsed[buffer] && (lastReader[buffer] == tab) ) {
-                freeTextures.push_back(images[NBINPUTS + buffer].texture);
+            if ( graph.used[buffer] && !keepsBuffer[buffer] && (graph.lastReader[buffer] == tab) ) {
+                recycleTexture(shadertoy->buffers, images[NBINPUTS + buffer].texture); // for the next buffers
             }
         }
-    } // for (tab)
+        if (isBuffer) {
+            images[NBINPUTS + tab] = image;
+        }
+    }; // renderTab
+
+    // A shader with feedback: its buffers, from the first frame that isn't kept to the one of this render
+    const bool isBeforeFirstFrame = graph.hasFeedback && (time < firstFrame);
+    if (graph.hasFeedback && !isBeforeFirstFrame && !aborted) {
+        ShadertoyShader::Buffers& kept = shadertoy->buffers;
+        const long long lastFrame = (long long)std::floor(time);
+        // what the buffers read from the host
+        FrameUses uses;
+        uses.mouse = uses.date = false;
+        uses.params.assign(paramCount, false);
+        bool readsInput[NBINPUTS] = {};
+        bool readsInputs = false;
+        [[maybe_unused]] bool inputMipmap[NBINPUTS] = {};
+        bool readsSizes = false; // of the inputs that they don't read
+        for (int tab = 0; tab < NBBUFFERS; ++tab) {
+            if (!graph.used[tab]) {
+                continue;
+            }
+            const ShadertoyShader::Pass& pass = shadertoy->passes[tab];
+            uses.mouse = uses.mouse || (pass.iMouseLoc >= 0);
+            uses.date = uses.date || (pass.iDateLoc >= 0);
+            readsSizes = readsSizes || (pass.iChannelResolutionLoc >= 0) || (pass.iChannelOffsetLoc >= 0);
+            for (unsigned i = 0; i < paramCount; ++i) {
+                uses.params[i] = uses.params[i] || (pass.iParamLoc[i] >= 0);
+            }
+            for (unsigned i = 0; i < NBINPUTS; ++i) {
+                const int input = channels[tab][i].input;
+                if ( (pass.iChannelLoc[i] >= 0) && (input < NBINPUTS) && inputConnected[input] ) {
+                    readsInput[input] = readsInputs = true;
+                    inputMipmap[input] = inputMipmap[input] || (channels[tab][i].filter == eFilterMipmap) || (channels[tab][i].filter == eFilterAnisotropic);
+                }
+            }
+        }
+        // The values that a frame depends on are compared with those of the kept one: a host doesn't tell everything that
+        // changes them, e.g. an expression, or the bounding box of an input.
+        const auto frameSizes = [&](double frameTime) {
+                                    std::array<OfxRectI, NBINPUTS> sizes = {};
+                                    for (unsigned i = 0; readsSizes && i < NBINPUTS; ++i) {
+                                        if (inputConnected[i] && !readsInput[i]) {
+                                            OFX::Coords::toPixelEnclosing(_srcClips[i]->getRegionOfDefinition(frameTime), rs, _srcClips[i]->getPixelAspectRatio(), &sizes[i]);
+                                        }
+                                    }
+
+                                    return sizes;
+                                };
+        const auto frameKey = [&](const FrameValues& frame, const std::array<OfxRectI, NBINPUTS>& sizes) {
+                                  std::vector<double> key = {(double)frame.bounds.x1, (double)frame.bounds.y1, (double)frame.bounds.x2, (double)frame.bounds.y2};
+                                  if (uses.mouse) {
+                                      key.insert(key.end(), frame.mouse, frame.mouse + 4);
+                                  }
+                                  if (uses.date) {
+                                      key.insert(key.end(), frame.date, frame.date + 4);
+                                  }
+                                  for (unsigned i = 0; i < paramCount; ++i) {
+                                      if (uses.params[i]) {
+                                          key.push_back(frame.params[i].i);
+                                          key.insert(key.end(), frame.params[i].f, frame.params[i].f + 4);
+                                      }
+                                  }
+                                  for (unsigned i = 0; readsSizes && i < NBINPUTS; ++i) {
+                                      key.insert( key.end(), {(double)sizes[i].x1, (double)sizes[i].y1, (double)sizes[i].x2, (double)sizes[i].y2} );
+                                  }
+
+                                  return key;
+                              };
+        const auto isSame = [](const std::vector<double>& a, const std::vector<double>& b) { // (also for NaN and -0)
+                                return ( a.size() == b.size() ) && (std::memcmp( a.data(), b.data(), a.size() * sizeof(double) ) == 0);
+                            };
+        std::vector<double> key = {(double)_feedbackResets, (double)imageShaderUniformsID, (double)firstFrame, fps, rs.x, rs.y, readsInputs ? (double)args.renderView : 0.};
+        for (int tab = 0; tab < NBBUFFERS; ++tab) {
+            for (unsigned i = 0; graph.used[tab] && i < NBINPUTS; ++i) {
+                key.insert( key.end(), {(double)channels[tab][i].input, (double)channels[tab][i].filter, (double)channels[tab][i].wrap} );
+            }
+        }
+        for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+            key.push_back(keepsBuffer[buffer]);
+        }
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            key.push_back(inputConnected[i]);
+        }
+
+        // the first frame to render
+        const unsigned int sequence = _sequence;
+        bool isKept = isSame(key, kept.key) && ( kept.frames.size() <= (std::size_t)(lastFrame - firstFrame + 1) ) && !kept.frames.empty();
+        if (readsInputs) {
+            // the plug-in can't tell if an input has changed, but it doesn't within a sequence
+            isKept = isKept && _inSequence && (sequence == kept.sequence);
+        }
+        for (std::size_t i = 0; isKept && i < kept.frames.size(); ++i) {
+            const double frameTime = firstFrame + (double)i;
+            isKept = isSame( frameKey( readFrame(frameTime, uses), frameSizes(frameTime) ), kept.frames[i] );
+        }
+        long long nextFrame = firstFrame + ( isKept ? (long long)kept.frames.size() : 0 );
+        const int maxReplay = _maxReplay->getValue();
+        if (lastFrame - nextFrame > maxReplay) {
+            const std::string frames = std::to_string(lastFrame - nextFrame);
+            failWithMessage("Frame " + std::to_string(lastFrame) + " needs the " + frames + " frames before it, from " +
+                            ( (nextFrame == firstFrame) ? "Start Frame (" + std::to_string(firstFrame) + ')' : "frame " + std::to_string(nextFrame) ) +
+                            ", and Max Replay is " + std::to_string(maxReplay) + ". " +
+                            (readsInputs ? "A buffer reads an input of the node, so in most hosts each render computes all the frames from Start Frame again. Set Max Replay to the number of frames from Start Frame to the last frame that you need, set Start Frame closer, or let only Image read the inputs." :
+                             "Set Max Replay to " + frames + " or more, set Start Frame closer to this frame, or render the frames in order from Start Frame.") );
+        }
+
+        // Several frames at once, without a call to the host, if they don't read the inputs of the node. Each time, wait for
+        // the GPU, so that the host can abort the render.
+        int batch = 1;
+        bool canKeep = true; // the frames of this render, for the next one
+        while (nextFrame <= lastFrame && !aborted) {
+            const auto start = std::chrono::steady_clock::now();
+            const int count = readsInputs ? 1 : (int)(std::min)( (long long)batch, lastFrame - nextFrame + 1 );
+            std::vector<FrameValues> frames(count);
+            std::vector<std::array<OfxRectI, NBINPUTS> > sizes(count);
+            for (int i = 0; i < count; ++i) {
+                frames[i] = readFrame( (double)(nextFrame + i), uses );
+                sizes[i] = frameSizes( (double)(nextFrame + i) );
+            }
+            OFX::auto_ptr<const OFX::ImageBase> frameSrc[NBINPUTS];
+            for (unsigned i = 0; i < NBINPUTS; ++i) {
+                if (readsInput[i]) {
+#ifdef USE_OPENGL
+                    if (args.openGLEnabled) {
+                        frameSrc[i].reset( loadInputTexture(*_srcClips[i], (double)nextFrame) );
+                    } else
+#endif
+                    {
+                        frameSrc[i].reset( _srcClips[i]->fetchImage( (double)nextFrame ) );
+                    }
+                    // Without an image, the input is black. If it should have one (the host aborts, or the node before this
+                    // one failed), the next render must not go on from this frame.
+                    if ( !frameSrc[i].get() && !OFX::Coords::rectIsEmpty( clipRegion(i, (double)nextFrame) ) ) {
+                        canKeep = false;
+                    }
+                }
+            }
+            if (readsInputs) {
+#ifdef USE_OSMESA
+                makeCurrent(); // the host may have rendered another node that uses OSMesa, in this thread
+#endif
+                aborted = abort();
+                if (aborted) {
+                    break;
+                }
+            }
+#ifdef USE_OPENGL
+            if (readsInputs && !offScreen) {
+                std::vector<OFX::OGLInput> inputs(NBINPUTS);
+                for (unsigned i = 0; i < NBINPUTS; ++i) {
+                    if ( frameSrc[i].get() ) {
+                        const OFX::Texture& texture = static_cast<const OFX::Texture&>(*frameSrc[i]);
+                        inputs[i].target = (unsigned int)texture.getTarget();
+                        inputs[i].index = (unsigned int)texture.getIndex();
+                        inputs[i].isAlpha = (texture.getPixelComponents() == OFX::ePixelComponentAlpha);
+                        inputs[i].mipmap = inputMipmap[i];
+                    }
+                }
+                render.emplace(*shadertoy->context, 1, 1, inputs); // (it has no output, and is abandoned)
+            } else {
+                render.emplace(*shadertoy->context);
+            }
+            if (!*render) {
+                failRender();
+            }
+#else
+            for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) { // (OGLRender does it)
+            }
+#endif
+            bufferFramebuffer = objects.newFramebuffer();
+            if (!canKeep) {
+                kept.frames.clear();
+            }
+            if (!isKept) {
+                // the buffers before the first frame are black and transparent
+                isKept = true;
+                kept.key = key;
+                kept.frames.clear();
+                for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+                    ShadertoyShader::InputImage& image = kept.images[buffer];
+                    recycleTexture(kept, image.texture);
+                    image = ShadertoyShader::InputImage();
+                    if (graph.readsPrevious[buffer]) {
+                        const OfxRectI& bounds = frames[0].bounds;
+                        image.exists = true;
+                        image.bounds = bounds;
+                        image.texture = acquireTexture(kept, bounds.x2 - bounds.x1, bounds.y2 - bounds.y1);
+                        glBindFramebuffer(GL_FRAMEBUFFER, bufferFramebuffer);
+                        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, image.target, image.texture, 0);
+                        glClearColor(0.f, 0.f, 0.f, 0.f);
+                        glClear(GL_COLOR_BUFFER_BIT); // (renderTab() tells if it can't be rendered to)
+                    }
+                }
+            }
+            kept.sequence = sequence;
+            for (int n = 0; n < count && !aborted; ++n) {
+                ShadertoyShader::InputImage images[NBINPUTS + NBBUFFERS];
+                for (unsigned i = 0; i < NBINPUTS; ++i) {
+                    ShadertoyShader::InputImage& image = images[i];
+                    image.exists = inputConnected[i];
+                    if ( frameSrc[i].get() ) {
+                        image.bounds = frameSrc[i]->getBounds();
+                        if (offScreen) {
+                            image.texture = loadInput( image.target, static_cast<const OFX::Image&>(*frameSrc[i]) );
+                        }
+                    } else {
+                        image.exists = image.exists && !readsInput[i]; // (the host has no image at this frame: black)
+                        image.bounds = sizes[n][i];
+                    }
+                }
+                for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+                    ShadertoyShader::InputImage& image = images[NBINPUTS + buffer];
+                    if (graph.readsPrevious[buffer]) {
+                        image = kept.images[buffer];
+                    } else if (shadertoy->passes[buffer].program) {
+                        image.exists = true; // (its size, see below)
+                        image.bounds = frames[n].bounds;
+                    }
+                }
+                for (int tab = 0; tab < NBBUFFERS && !aborted; ++tab) {
+                    if (graph.used[tab]) {
+                        renderTab(tab, frames[n], images);
+                    }
+                }
+                if (!aborted) { // (else the frame before is still there)
+                    for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+                        if (keepsBuffer[buffer]) {
+                            kept.images[buffer] = images[NBINPUTS + buffer];
+                        }
+                    }
+                    if (canKeep) {
+                        kept.frames.push_back( frameKey(frames[n], sizes[n]) );
+                    }
+                    ++nextFrame;
+                }
+                for (ShadertoyShader::Buffers::Texture& t : kept.textures) {
+                    t.used = std::any_of(kept.images, kept.images + NBBUFFERS, [&t](const ShadertoyShader::InputImage& image) { return image.texture == t.texture; });
+                }
+            }
+            if (nextFrame <= lastFrame && !aborted) {
+                glFinish();
+            }
+            const GLenum error = glGetError(); // e.g. no memory for the mipmaps
+            if (error != GL_NO_ERROR) {
+                releaseBuffers(kept);
+                failWithMessage( "The buffers can't be rendered: " + ( (error == GL_OUT_OF_MEMORY) ? "not enough memory" : "OpenGL error " + std::to_string(error) ) );
+            }
+            objects.release();
+#ifdef USE_OPENGL
+            render.reset();
+#endif
+            if (nextFrame <= lastFrame) {
+                aborted = aborted || abort();
+                const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                batch = (elapsed < 0.02) ? (std::min)(2 * batch, 64) : (std::max)(1, batch / 2);
+            }
+        }
+    }
+
+    // the inputs of the node that the shader reads
+    bool srcUsed[NBINPUTS] = {};
+    [[maybe_unused]] bool srcMipmap[NBINPUTS] = {};
+    for (int tab = 0; tab < NBTABS; ++tab) { // (the buffers of a shader with feedback are rendered already)
+        for (unsigned i = 0; graph.used[tab] && i < NBINPUTS; ++i) {
+            const int input = channels[tab][i].input;
+            if ( !(graph.hasFeedback && tab != eTabImage) && (shadertoy->passes[tab].iChannelLoc[i] >= 0) && (input < NBINPUTS) && src[input].get() ) {
+                srcUsed[input] = true;
+                srcMipmap[input] = srcMipmap[input] || (channels[tab][i].filter == eFilterMipmap) || (channels[tab][i].filter == eFilterAnisotropic);
+            }
+        }
+    }
+
+#ifdef USE_OPENGL
+    std::vector<OFX::OGLInput> inputs(NBINPUTS);
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        if (srcUsed[i]) {
+            inputs[i].target = srcTarget[i];
+            inputs[i].index = srcIndex[i];
+            inputs[i].isAlpha = (format == GL_ALPHA);
+            inputs[i].mipmap = srcMipmap[i];
+        }
+    }
+    if (offScreen) {
+        render.emplace(*shadertoy->context);
+    } else {
+        render.emplace(*shadertoy->context, w, h, inputs);
+    }
+    if (!*render) {
+        failRender();
+    }
+#endif
+    if (offScreen) {
+        // (OpenGL off-screen rendering or OSMesa)
+#ifdef USE_OPENGL
+        // create a framebuffer to render to (OpenGL off-screen rendering only)
+        // see https://www.khronos.org/opengl/wiki/Framebuffer_Object_Extension_Examples
+        OfxRectI dstBounds = dst->getBounds();
+        const GLuint dstIndex = objects.newTexture();
+        assert(dstIndex > 0);
+        glBindTexture(GL_TEXTURE_2D, dstIndex);
+        glTexImage2D(GL_TEXTURE_2D, 0, textureInternalFormat(GL_RGBA, type), dstBounds.x2 - dstBounds.x1,
+                     dstBounds.y2 - dstBounds.y1, 0, GL_RGBA, type, NULL);
+        //-------------------------
+        const GLuint dstFrameBuffer = objects.newFramebuffer();
+        glBindFramebuffer(GL_FRAMEBUFFER, dstFrameBuffer);
+        //Attach 2D texture to this FBO
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dstIndex, 0);
+        //-------------------------
+        // Optional: also create a depth texture and attach it to GL_DEPTH_ATTACHMENT here
+#     ifdef USE_DEPTH
+        const GLuint dstDepthBuffer = objects.newRenderbuffer();
+        glBindRenderbuffer(GL_RENDERBUFFER_EXT, dstDepthBuffer);
+        glRenderbufferStorage(GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT24, dstBounds.x2 - dstBounds.x1, dstBounds.y2 - dstBounds.y1);
+        //-------------------------
+        //Attach depth buffer to FBO
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, dstDepthBuffer);
+#     endif
+        //-------------------------
+        //Does the GPU support current FBO configuration?
+        GLenum status;
+        status = glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT);
+        switch(status) {
+        case GL_FRAMEBUFFER_COMPLETE:
+            DPRINT( ("TestOpenGL: framebuffer attachment complete!\n") );
+            break;
+        default:
+            OFX::throwSuiteStatusException(kOfxStatFailed);
+        }
+        //-------------------------
+        //and now you can render to GL_TEXTURE_2D
+        GLenum buf = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &buf);
+        render->setOutput(dstFrameBuffer, w, h);
+
+        glCheckError();
+#endif
+
+        // Non-power-of-two textures are supported if the GL version is 2.0 or greater, or if the implementation exports the GL_ARB_texture_non_power_of_two extension. (Mesa does, of course)
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            if (srcUsed[i]) {
+                srcIndex[i] = loadInput(srcTarget[i], *srcImage[i]);
+            }
+        }
+        glCheckError();
+    }
+
+    //--------------------------------------------
+    // START of the actual OpenGL rendering code
+
+    ShadertoyShader::InputImage images[NBINPUTS + NBBUFFERS];
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        ShadertoyShader::InputImage& image = images[i];
+        image.target = srcTarget[i];
+        image.texture = srcIndex[i];
+        image.exists = (src[i].get() != NULL);
+        if (image.exists) {
+            image.bounds = src[i]->getBounds();
+        }
+    }
+    for (int tab = 0; tab < NBBUFFERS; ++tab) {
+        if (keepsBuffer[tab]) {
+            images[NBINPUTS + tab] = shadertoy->buffers.images[tab];
+        } else if (shadertoy->passes[tab].program) {
+            // a tab may use the size of a buffer that it doesn't read, and that is then not rendered
+            images[NBINPUTS + tab].exists = true;
+            images[NBINPUTS + tab].bounds = frame.bounds;
+        }
+    }
+    if (usesBuffers && !graph.hasFeedback) {
+        bufferFramebuffer = objects.newFramebuffer();
+    }
+    for (int tab = graph.hasFeedback ? (int)eTabImage : 0; tab < NBTABS && !aborted && !isBeforeFirstFrame; ++tab) {
+        if (graph.used[tab]) {
+            renderTab(tab, frame, images);
+        }
+    }
+#ifdef USE_OSMESA
+    if (isBeforeFirstFrame) {
+        glClearColor(0.f, 0.f, 0.f, 0.f); // (OGLRender clears the output)
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+#endif
 
 #ifdef DEBUG_OPENGL_BITS
     {
@@ -2545,27 +2934,29 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         }
     }
     objects.release(); // in their context, which finish() leaves
+    if (!graph.hasFeedback) {
+        releaseBuffers(shadertoy->buffers);
+    }
 #ifdef USE_OPENGL
     if (!aborted) {
         if ( !render->finish() ) {
             failRender();
         }
     }
-    const bool clearMessage = !aborted && shadertoy->renderFailed;
-    if (clearMessage) {
-        shadertoy->renderFailed = false;
-    }
     render.reset();
-    contextDataLock = std::unique_lock<std::mutex>();
-    if (clearMessage) {
-        clearPersistentMessage();
-    }
+    contextDataLock = std::unique_lock<std::timed_mutex>();
 #endif
 
 #ifdef USE_OSMESA
     // detach the buffer and make osmesa available for other renders
     osmesaReleaser.release();
+    if ( feedbackLock.owns_lock() ) {
+        feedbackLock.unlock();
+    }
 #endif // ifdef USE_OSMESA
+    if ( !aborted && _renderFailed.exchange(false) ) {
+        clearPersistentMessage();
+    }
 #ifdef DEBUG_TIME
     gettimeofday(&t2, NULL);
     DPRINT( ( "rendering took %d us\n", 1000000 * (t2.tv_sec - t1.tv_sec) + (t2.tv_usec - t1.tv_usec) ) );
@@ -2632,7 +3023,7 @@ ShadertoyPlugin::contextAttached(bool createContextData)
 void
 ShadertoyPlugin::contextDetached(void* contextData)
 {
-    std::unique_lock<std::mutex> lock(_openGLContextDataMutex, std::defer_lock);
+    std::unique_lock<std::timed_mutex> lock(_openGLContextDataMutex, std::defer_lock);
     if (!contextData) {
         lock.lock();
     }

@@ -467,6 +467,36 @@ usesChannel(const ShaderSources& sources,
     return false;
 }
 
+TabGraph
+getTabGraph(const int (&reads)[SHADERTOY_NBTABS][SHADERTOY_NBINPUTS])
+{
+    TabGraph graph;
+    std::vector<int> tabs(1, eTabImage); // used, and not visited yet
+
+    graph.used[eTabImage] = true;
+    while ( !tabs.empty() ) {
+        const int tab = tabs.back();
+        tabs.pop_back();
+        for (int input : reads[tab]) {
+            const int buffer = input - SHADERTOY_NBINPUTS;
+            if (buffer < 0) {
+                continue;
+            }
+            if (buffer >= tab) {
+                graph.readsPrevious[buffer] = graph.hasFeedback = true;
+            } else {
+                graph.lastReader[buffer] = (std::max)(graph.lastReader[buffer], tab);
+            }
+            if (!graph.used[buffer]) {
+                graph.used[buffer] = true;
+                tabs.push_back(buffer);
+            }
+        }
+    }
+
+    return graph;
+}
+
 std::string
 nameLogTabs(const std::string& log,
             int tab)
