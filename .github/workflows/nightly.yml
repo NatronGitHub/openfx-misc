@@ -510,8 +510,10 @@ jobs:
   linux:
     name: Ubuntu 24.04 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
-    # debug: the full smoke test of the -O0 build (with OpenMP) is much slower
-    timeout-minutes: ${{ matrix.config == 'debug' && 90 || 30 }}
+    # debug: the full smoke test of the -O0 build (with OpenMP) is much slower. separate: about 1000 build steps, which
+    # take 25 to 45 minutes (estimated). The others take 10 to 35 (C++20: build 12, ctest 4, render test 10, then the
+    # smoke test)
+    timeout-minutes: ${{ (matrix.config == 'debug' || matrix.config == 'separate') && 90 || 60 }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
