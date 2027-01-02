@@ -260,7 +260,14 @@ public:
     bool supportsKeyModifiers() const override { return true; }
     int getKeyModifiers() const override { return (shift ? kOfxKeyModifierShift : 0) | (control ? kOfxKeyModifierControl : 0); }
     void getBackgroundColour(double &r, double &g, double &b) const override { r = g = b = 0.; }
-    bool getSuggestedColour(double& /*r*/, double& /*g*/, double& /*b*/) const override { return false; }
+    bool getSuggestedColour(double& r, double& g, double& b) const override
+    {
+        r = suggestedColour.r;
+        g = suggestedColour.g;
+        b = suggestedColour.b;
+
+        return suggestsColour;
+    }
     OfxStatus swapBuffers() override { return kOfxStatOK; }
     OfxStatus redraw() override { ++redraws; return kOfxStatOK; }
     OfxStatus drawGetColour(OfxStandardColour /*c*/, OfxRGBAColourF* colour) override { *colour = {1.f, 1.f, 1.f, 1.f}; return kOfxStatOK; }
@@ -330,6 +337,8 @@ public:
     OfxPointD pixelScale = {1., 1.};
     bool shift = false;
     bool control = false;
+    bool suggestsColour = false; // whether the host suggests suggestedColour
+    OfxRGBColourD suggestedColour = {0., 0., 0.};
     int redraws = 0;
     std::vector<Primitive> primitives;
     std::vector<Text> texts;

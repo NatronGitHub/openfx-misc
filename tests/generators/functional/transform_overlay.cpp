@@ -105,6 +105,38 @@ checkTransform(const Session& s,
     check(drags(s, s.at("transformCenter"), "transformTranslate") == shown, when + (shown ? ": the pen moves them" : ": the pen moves nothing"));
 }
 
+// Whether something is drawn in a colour
+bool
+drawsIn(const Session& s,
+        const OfxRGBColourD& c)
+{
+    s.overlay->draw();
+
+    return std::any_of(s.overlay->primitives.begin(), s.overlay->primitives.end(), [&c](const OverlayHost::Overlay::Primitive& p) {
+        return (p.colour.r == float(c.r)) && (p.colour.g == float(c.g)) && (p.colour.b == float(c.b));
+    });
+}
+
+// The handles of the transform, shown, are yellow, and those of the area light grey, unless the host suggests a colour
+void
+checkColours(const Session& s)
+{
+    const OfxRGBColourD yellow = {1., 1., 0.}, grey = {0.8, 0.8, 0.8}, blue = {0., 0.25, 1.};
+    check(drawsIn(s, yellow) && !drawsIn(s, grey), "the transform's handles are yellow");
+    MyHost::MyChoiceInstance& extent = s.param<MyHost::MyChoiceInstance>("extent");
+    int before = 0;
+    extent.get(before);
+    extent.set(1); // Size
+    s.changed("extent");
+    check(drawsIn(s, yellow) && drawsIn(s, grey), "the area's are light grey");
+    s.overlay->suggestsColour = true;
+    s.overlay->suggestedColour = blue;
+    check(drawsIn(s, blue) && !drawsIn(s, yellow) && !drawsIn(s, grey), "the host's suggested colour wins");
+    s.overlay->suggestsColour = false;
+    extent.set(before);
+    s.changed("extent");
+}
+
 // The handles of the area, and of the ramp of NoiseOFX, with those of the transform hidden
 void
 checkOthers(const Session& s,
@@ -189,6 +221,7 @@ testPage(const Session& s,
     openTab(true);
     check(s.effect->changes == 0, "opening a tab sets no param");
     checkTransform(s, true, true, "Transform tab");
+    checkColours(s);
     openTab(false);
     checkTransform(s, true, false, "first tab again");
     check(!s.overlay->motion(s.at("transformCenter").x, s.at("transformCenter").y), "first tab: a pen motion over them is not trapped");
@@ -249,6 +282,9 @@ testGroup(Session& s,
     checkTransform(s, draws, false, "created");
     s.changed(kGroup);
     checkTransform(s, draws, true, "unfolded");
+    if (draws) {
+        checkColours(s);
+    }
     s.changed(kGroup);
     checkTransform(s, draws, false, "folded");
     // unchecked by the user in the unfolded group: folding it doesn't check it
