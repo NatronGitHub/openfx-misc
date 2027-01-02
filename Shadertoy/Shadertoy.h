@@ -39,6 +39,8 @@
 #include <mutex>
 #include <chrono>
 
+#include "ShadertoyRenderQueue.h"
+
 namespace OFX {
 class OGLContext; // ofxsOGLRender.h
 }
@@ -608,7 +610,7 @@ private:
     // That way, we can have multithreaded OSMesa rendering without having to create a context at each render
     std::list<OSMesaPrivate *> _osmesa;
     std::mutex _osmesaMutex;
-    std::timed_mutex _feedbackMutex; // for the renders of a shader with feedback
+    RenderQueue _feedbackQueue; // for the renders of a shader with feedback
 #endif
 };
 

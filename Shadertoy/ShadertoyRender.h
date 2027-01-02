@@ -1655,15 +1655,13 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         rgba.resize( (std::size_t)w * h * 4 * bytesPerSample(type) );
     }
 #ifdef USE_OSMESA
-    // The renders of a shader with feedback wait in turn, and use the same context, the last of the list: in another one,
-    // each would replay the frames. (_feedback may not be up to date: the image is the same, but it takes longer.)
-    std::unique_lock<std::timed_mutex> feedbackLock(_feedbackMutex, std::defer_lock);
-    if (_feedback & kFeedback) {
-        while ( !feedbackLock.try_lock_for( std::chrono::milliseconds(20) ) ) {
-            if ( abort() ) {
-                return;
-            }
-        }
+    // The renders of a shader with feedback run one at a time, in the same context, the last of the list. This is only for
+    // speed: a render goes on from the frame that the context kept if its own is the same or a later one, else it computes
+    // all the frames from Start Frame again. The earliest frame that waits is thus the next one. (Renders of several sizes
+    // at once still replace each other's buffers. _feedback may not be up to date: the image is the same.)
+    RenderTurn feedbackTurn(_feedbackQueue);
+    if ( (_feedback & kFeedback) && !feedbackTurn.wait( time, [this]() { return abort(); } ) ) {
+        return;
     }
     /* Allocate the image buffer */
     OSMesaPrivate *osmesa;
@@ -2950,9 +2948,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 #ifdef USE_OSMESA
     // detach the buffer and make osmesa available for other renders
     osmesaReleaser.release();
-    if ( feedbackLock.owns_lock() ) {
-        feedbackLock.unlock();
-    }
+    feedbackTurn.end();
 #endif // ifdef USE_OSMESA
     if ( !aborted && _renderFailed.exchange(false) ) {
         clearPersistentMessage();
