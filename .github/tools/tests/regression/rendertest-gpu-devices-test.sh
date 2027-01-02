@@ -14,7 +14,9 @@
 # - noretry and gpuframes=0,1 (in a copy of the script with a test case for each): a render that the GPU did
 #   passes; a CPU retry fails both, and a render on the CPU fails gpuframes=;
 # - gputol=1e-3 (the same): a GPU image that differs by 1e-4 passes, but not without it; and where the GPU
-#   renders one frame of two, gpuframes=0 passes and gpuframes=0,1 fails.
+#   renders one frame of two, gpuframes=0 passes and gpuframes=0,1 fails;
+# - maxsec=60 alone (the same, on the CPU): passes in a debug build too, which has no time limit, and where nothing is
+#   left to check; an empty expectation fails in both builds.
 # Usage: .github/tools/tests/regression/rendertest-gpu-devices-test.sh (from anywhere; needs bash,
 # python3 and grep)
 set -eo pipefail
@@ -115,18 +117,22 @@ check_count "a render on the GPU, two expected" fails 2 ', "cuda": true'
 check_count "a CPU retry" fails '' ', "cuda": true, "cpuRetry": true'
 check_count "a render on the CPU, RENDERTEST_GPU_MIN=0" fails 0 ''
 
-# check_expect GPU_RENDER PATTERN...: runs the float renders "Stub EXPECTATION" below with RENDERTEST_GPU=cuda; each
-# PATTERN is a line of the output
+# check_expect GPU_RENDER PATTERN...: runs the float renders "Stub EXPECTATION" below with RENDERTEST_GPU=cuda (or $API),
+# or those that $ONLY matches; each PATTERN is a line of the output
 mkdir -p "$work/tools/rendertest.d"
 cp "$(dirname "$rendertest")"/*.sh "$work/tools/"
 cat > "$work/tools/rendertest.d/Stub.sh" <<'E2'
+tests+=(
+    "Limit maxsec|net.sf.openfx.Invert|filter|float|maxsec=60||-i Source=ramp"
+    "Limit none|net.sf.openfx.Invert|filter|float|||-i Source=ramp"
+)
 for _e in noretry gpuframes=0,1 gputol=1e-3+gpuframes=0 comps=RGBA; do
     tests+=("Stub $_e|net.sf.openfx.Invert|filter|float|$_e||-i Source=ramp")
 done
 unset _e
 E2
 check_expect() {
-    (cd "$top" && DEVICES=$work/cuda GPU_RENDER=$1 RENDERTEST_GPU=cuda RENDERTEST_ONLY='^Stub ' \
+    (cd "$top" && DEVICES=$work/cuda GPU_RENDER=$1 RENDERTEST_GPU=${API-cuda} RENDERTEST_ONLY=${ONLY-^Stub } \
         "$work/tools/rendertest.sh" "$work/prefix") > "$work/log" 2>&1 || true
     shift
     for pattern in "$@"; do
@@ -149,4 +155,8 @@ export GPU_DIFFERS=1 GPU_FRAME=0
 check_expect ', "cuda": true' 'ok  *Stub gputol=1e-3+gpuframes=0 .*2/4 renders on the GPU' \
     'FAIL  *Stub comps=RGBA .*1 samples differ' \
     'FAIL  *Stub gpuframes=0,1 .*the GPU rendered the times \[0\], expected 0,1'
+unset GPU_DIFFERS GPU_FRAME
+for debug in 0 1; do
+    RENDERTEST_DEBUG=$debug API='' ONLY='^Limit ' check_expect '' 'ok  *Limit maxsec ' 'FAIL  *Limit none '
+done
 exit $fail

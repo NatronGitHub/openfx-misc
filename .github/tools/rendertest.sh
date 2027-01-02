@@ -1420,6 +1420,8 @@ render_case() {
         for x in "${parts[@]}"; do
             case "$x" in maxsec=*) ;; *) kept+=("$x") ;; esac
         done
+        # maxsec= alone: nothing is left to check; tol= at its default, since an empty expectation is an error
+        [ ${#kept[@]} -gt 0 ] || [ -z "$expect" ] || kept=(tol=0.01)
         expect=$(IFS=+; echo "${kept[*]}")
     fi
     expected_error=0
