@@ -35,3 +35,8 @@ for _q in 15 3; do
     )
 done
 unset _q _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CImgLaplacian GPU keyed Size|net.sf.cimg.CImgLaplacian|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:8 -i Mask=none filter=5 -s size@0=4,4 -s size@4=32,32 --frames 3,0,1"
+)

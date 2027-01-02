@@ -186,3 +186,8 @@ tests+=(
     "GodRays GPU NaN and infinities Rifman deringing max|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=34,24 scale=0.7,0.7 rotate=10 filter=Rifman deringing=1 max=1 --frames 0"
 )
 unset _a _f _m
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "GodRays GPU keyed|net.sf.openfx.GodRays|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -s center@0=125,116 -s center@4=145,126 -s scale@0=0.9,0.9 -s scale@4=0.5,0.7 -s rotate@0=5 -s rotate@4=40 --window 105,103,145,129 --frames 3,0,1"
+)

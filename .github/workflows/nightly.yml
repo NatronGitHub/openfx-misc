@@ -510,8 +510,10 @@ jobs:
   linux:
     name: Ubuntu 24.04 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
-    # debug: the full smoke test of the -O0 build (with OpenMP) is much slower
-    timeout-minutes: ${{ matrix.config == 'debug' && 90 || 30 }}
+    # debug: the full smoke test of the -O0 build (with OpenMP) is much slower. separate: about 1000 build steps, which
+    # take 25 to 45 minutes (estimated). The others take 10 to 35 (C++20: build 12, ctest 4, render test 10, then the
+    # smoke test)
+    timeout-minutes: ${{ (matrix.config == 'debug' || matrix.config == 'separate') && 90 || 60 }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -541,8 +543,9 @@ jobs:
             rendertest: true
             packages: libfftw3-dev pkg-config
           # one bundle per plug-in directory: OFX_PLUGIN_BUNDLES=SEPARATE, load test only
-          # (each bundle links its own SupportExt sources: a missing one is an undefined symbol,
-          # which a Linux module only shows when loaded)
+          # (each bundle links only the SupportExt sources that it lists, its own or the objects shared
+          # for Transform3x3: a missing one is an undefined symbol, which a Linux module only shows
+          # when loaded)
           - name: separate bundles
             config: separate
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DOFX_PLUGIN_BUNDLES=SEPARATE

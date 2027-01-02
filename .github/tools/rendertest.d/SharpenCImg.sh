@@ -36,3 +36,8 @@ for _q in 15 3; do
     )
 done
 unset _q _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CImgSharpen GPU keyed Amount|net.sf.cimg.CImgSharpen|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:8 -i Mask=none filter=5 size=6,6 -s amount@0=0.5 -s amount@4=2 --frames 3,0,1"
+)

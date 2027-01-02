@@ -56,15 +56,21 @@ tests+=(
 _tile_renders "Transform" TransformMaskedPlugin "scale=0.3,0.3 rotate=15" \
     "left_edge=214,280,239,330 top_left_corner=224,375,254,412" masked
 # The GPU render (see Transform.sh): the mask and Mix on the GPU, with motion blur, a mask over part of the image,
-# Mask Invert, Mix 0.5 and 0, and a channel selection that leaves the alpha out, which renders on the CPU
-_a="-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@1=24,8 -s rotate@0=0 -s rotate@1=12 motionBlur=1"
+# Mask Invert, Mix 0.5 and 0 (the source, the same at each frame: framessame), and a channel selection that leaves
+# the alpha out, which renders on the CPU
+_a="-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@2=48,16 -s rotate@0=0 -s rotate@2=24 motionBlur=1"
 tests+=(
-    "TransformMasked GPU motion blur mask|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||$_a -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@100,100 --frames 0"
-    "TransformMasked GPU motion blur mask invert mix 0.5|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||$_a -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@100,100 maskInvert=1 mix=0.5 --frames 0"
-    "TransformMasked GPU mix 0|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||$_a -i Mask=none mix=0 --frames 0"
+    "TransformMasked GPU motion blur mask|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst+framesdiffer+gpuframes=0,1||$_a -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@100,100 --frames 1,0"
+    "TransformMasked GPU motion blur mask invert mix 0.5|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst+framesdiffer+gpuframes=0,1||$_a -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@100,100 maskInvert=1 mix=0.5 --frames 1,0"
+    "TransformMasked GPU mix 0|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst+framessame+gpuframes=0,1||$_a -i Mask=none mix=0 --frames 1,0"
     "TransformMasked GPU Exact mask|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||-i Source=checker:3 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@300,250 rotate=30 scale=0.6,0.45 filter=Lanczos4 --frames 0 --window 280,220,440,340"
     # The (CPU) cases check only that the output equals the CPU render: rendertest can't tell a declined GPU render
     # from a matching one; SupportExt's GPU decision tests check that these settings turn the GPU off
-    "TransformMasked GPU alpha not processed (CPU)|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||$_a -i Mask=none NatronOfxParamProcessA=0 --frames 0"
+    "TransformMasked GPU alpha not processed (CPU)|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst+framesdiffer||$_a -i Mask=none NatronOfxParamProcessA=0 --frames 1,0"
 )
 unset _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "TransformMasked GPU keyed Mix|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@80,90 center=125,116 rotate=20 -s mix@0=1 -s mix@4=0.2 --frames 3,0,1"
+)

@@ -149,12 +149,12 @@ tests+=(
     "Transform rotate 90 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 rotate=90 filter=Impulse --frames 0"
     "Transform rotate 90 PAR tie impulse column 8|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 8,4,9,28"
     "Transform rotate 90 PAR tie impulse column 23|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.265625,0.265625,0.265625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 23,4,24,28"
-    "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
+    "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile+framesdiffer+gpuframes=0,1||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@2=0.1,0.1 -s rotate@0=0 -s rotate@2=20 motionBlur=1 downscaleFiltering=Exact --frames 1,0 --window 280,220,420,330"
 
     # Feline over many transforms (its RoI grows by its reach for each): DirBlur and motion blur, in
     # tiles. Motion Blur 0.25: 13 samples per pixel instead of up to 40 (the RoI is the same; 2 to 3
     # times faster, mostly in the full render that the tile is compared with)
-    "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=0.25 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
+    "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile+framesdiffer+gpuframes=0,1||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@2=0.1,0.1 -s rotate@0=0 -s rotate@2=20 motionBlur=0.25 downscaleFiltering=Feline --frames 1,0 --window 280,220,420,330"
     "Transform Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:5 translate=3,2.5 rotate=10 filter=Lanczos6 --frames 0 --window 0,0,120,90"
     # Downscale Filtering Exact, Lanczos6, tiles against the full render
     # (https://github.com/NatronGitHub/openfx-supportext/issues/281): the source RoI of each tile comes
@@ -207,29 +207,36 @@ tests+=(
 _tile_renders "Transform" TransformPlugin "scale=0.3,0.3 rotate=15" \
     "left_edge=214,280,239,330 right_edge=481,246,506,296 bottom_edge=320,163,370,188 top_edge=350,388,400,413 bottom_left_corner=224,164,254,201 bottom_right_corner=466,164,496,201 top_left_corner=224,375,254,412 top_right_corner=466,375,496,412"
 
-# The GPU render of the Transform3x3 plug-ins (Transform 2, TransformMasked 2, CornerPin 2, CornerPinMasked 2,
-# Card3D 2 and Reformat 3: SupportExt's transform3x3ProcessGPU). With RENDERTEST_GPU=opencl, metal or cuda,
-# rendertest.sh renders each float render of this list again on the GPU and compares it with the CPU render: each
-# sample within a relative 1e-5 (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders:
-# motion blur at Motion Blur 1, 10 and 100 (a transform animated over the shutter, at render scale 1 and 0.5, on
-# mergea.pfm's colours from -1 to 3 and alphas from -0.5 to 1.5, and on NaN and infinite samples), the paths
-# without blur (None, Supersampling, Exact and Feline) with each filter, Clamp, Deringing and Black Outside, the
-# copy of a source pixel map (a translation by whole pixels, a quarter turn with square pixels, --par=1, and a flip,
-# NaN copied as it is: unnan.pfm's red is NaN and +inf on its left columns, so their means are null), and
-# RGB and Alpha images. Rows and Directional Blur render on the CPU (the instance's GPU decision): their GPU
-# renders are CPU retries, which compare equal. The other plug-ins' files have their own cases of the same.
-_a="-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@1=24,8 -s rotate@0=0 -s rotate@1=12"
+# The GPU render of the Transform3x3 plug-ins (Transform 2, TransformMasked 2, CornerPin 2, CornerPinMasked 2, Card3D
+# 2 and Reformat 3: SupportExt's transform3x3ProcessGPU). With RENDERTEST_GPU=opencl, metal or cuda, rendertest.sh
+# renders each float render of this list again on the GPU and compares it with the CPU render: each sample within a
+# relative 1e-5 (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders:
+# motion blur at Motion Blur 1, 10 and 100 (a transform animated over the shutter, at two frames whose images must
+# differ, framesdiffer, and that the GPU must both render, gpuframes=; at render scale 1 and 0.5, on mergea.pfm's
+# colours from -1 to 3 and alphas from -0.5 to 1.5, and on NaN and infinite samples), the paths without blur (None,
+# Supersampling, Exact and Feline) with each filter, Clamp, Deringing and Black Outside, the copy of a source pixel
+# map (a translation by whole pixels, a quarter turn with square pixels, --par=1, and a flip, NaN copied as it is:
+# unnan.pfm's red is NaN and +inf on its left columns, so their means are null), and RGB and Alpha images. Rows and
+# Directional Blur render on the CPU (the instance's GPU decision): their GPU renders are CPU retries, which compare
+# equal. The other plug-ins' files have their own cases of the same.
+_a="-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@2=48,16 -s rotate@0=0 -s rotate@2=24"
 tests+=(
-    "Transform GPU motion blur 1|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=1 --frames 0"
-    "Transform GPU motion blur 10|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=10 --frames 0"
-    "Transform GPU motion blur 100|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=100 --frames 0"
-    "Transform GPU motion blur scale 0.5|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=1 --scale 0.5 --frames 0"
-    "Transform GPU motion blur shutter offset|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=1 shutter=2 shutterOffset=Centered --frames 0"
-    "Transform GPU motion blur Lanczos6 black outside 0|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=1 filter=Lanczos6 black_outside=0 --frames 0"
-    "Transform GPU motion blur scaled down|net.sf.openfx.TransformPlugin|filter|float|nonconst||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 --frames 0 --window 280,220,420,330"
-    "Transform GPU motion blur RGB|net.sf.openfx.TransformPlugin|filter|float|nonconst+comps=RGB||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#rgb center=125,116 -s translate@0=0,0 -s translate@1=24,8 -s rotate@0=0 -s rotate@1=12 motionBlur=1 --frames 0"
-    "Transform GPU motion blur Alpha|net.sf.openfx.TransformPlugin|filter|float|nonconst+comps=Alpha||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#alpha center=125,116 -s translate@0=0,0 -s translate@1=24,8 -s rotate@0=0 -s rotate@1=12 motionBlur=1 --frames 0"
-    "Transform GPU motion blur NaN and infinities|net.sf.openfx.TransformPlugin|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm -s translate@0=0,0 -s translate@1=6,2 -s rotate@0=0 -s rotate@1=3 center=34,24 motionBlur=10 --frames 0"
+    "Transform GPU motion blur 1|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=1 --frames 1,0"
+    "Transform GPU motion blur 10|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=10 --frames 1,0"
+    "Transform GPU motion blur 100|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=100 --frames 1,0"
+    "Transform GPU motion blur scale 0.5|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=1 --scale 0.5 --frames 1,0"
+    "Transform GPU motion blur shutter offset|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=1 shutter=2 shutterOffset=Centered --frames 1,0"
+    # gputies=: sample-count ties (SupportExt's doc/gpu-filters.md, Section 8.2): the variance asks the CPU for 26.98
+    # samples at the pixel (189, 158) of frame 1, and for 19.97 at (187, 157). It takes 26 and 19; Metal, an NVIDIA GPU
+    # and PoCL take 27 at the first, and PoCL 20 at the second: 2.2e-5 and 2.2e-4 apart. At (158, 139) of frame 0, it
+    # asks for 21.94; with 22, the next check asks for more, up to 40, and the mean moves by 2.2e-3. The numbers of
+    # gputies=, here, in CornerPin.sh and in Card3D.sh, are those of the pixels of a file that tie when each sample of
+    # the CPU changes by a random 1e-6 of its value; the other motion blur renders have none
+    "Transform GPU motion blur Lanczos6 black outside 0|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1+gputies=2||$_a motionBlur=1 filter=Lanczos6 black_outside=0 --frames 1,0"
+    "Transform GPU motion blur scaled down|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@2=0.1,0.1 -s rotate@0=0 -s rotate@2=20 motionBlur=1 --frames 1,0 --window 280,220,420,330"
+    "Transform GPU motion blur RGB|net.sf.openfx.TransformPlugin|filter|float|nonconst+comps=RGB+framesdiffer+gpuframes=0,1||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#rgb center=125,116 -s translate@0=0,0 -s translate@2=48,16 -s rotate@0=0 -s rotate@2=24 motionBlur=1 --frames 1,0"
+    "Transform GPU motion blur Alpha|net.sf.openfx.TransformPlugin|filter|float|nonconst+comps=Alpha+framesdiffer+gpuframes=0,1||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#alpha center=125,116 -s translate@0=0,0 -s translate@2=48,16 -s rotate@0=0 -s rotate@2=24 motionBlur=1 --frames 1,0"
+    "Transform GPU motion blur NaN and infinities|net.sf.openfx.TransformPlugin|filter|float|notidentity+framesdiffer+gpuframes=0,1||--nonfinite-inputs -i Source=file:unnan.pfm -s translate@0=0,0 -s translate@2=12,4 -s rotate@0=0 -s rotate@2=6 center=34,24 motionBlur=10 --frames 1,0"
     "Transform GPU NaN and infinities Cubic|net.sf.openfx.TransformPlugin|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm translate=0.5,0.25 rotate=5 center=34,24 filter=Cubic --frames 0"
     "Transform GPU pixel map translate|net.sf.openfx.TransformPlugin|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm translate=16,8 filter=Cubic --frames 0"
     "Transform GPU pixel map rotate 90|net.sf.openfx.TransformPlugin|filter|float|notidentity||--nonfinite-inputs --par=1 -i Source=file:unnan.pfm rotate=90 center=24,24 filter=Cubic --frames 0"
@@ -239,7 +246,7 @@ tests+=(
     # The (CPU) cases check only that the output equals the CPU render: rendertest can't tell a declined GPU render
     # from a matching one; SupportExt's GPU decision tests check that these settings turn the GPU off
     "Transform GPU rows (CPU)|net.sf.openfx.TransformPlugin|filter|float|nonconst||-i Source=checker:3 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Rows --frames 0 --window 250,200,450,330"
-    "Transform GPU directional blur (CPU)|net.sf.openfx.TransformPlugin|filter|float|nonconst||$_a motionBlur=1 directionalBlur=1 --frames 0"
+    "Transform GPU directional blur (CPU)|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer||$_a motionBlur=1 directionalBlur=1 --frames 1,0"
 )
 # each filter with each path without blur (Exact is the default), rotated and scaled down
 for _f in Impulse Box Bilinear Cubic Keys Simon Rifman Mitchell Parzen Notch Lanczos4 Lanczos6 Sinc4; do
@@ -248,3 +255,10 @@ for _f in Impulse Box Bilinear Cubic Keys Simon Rifman Mitchell Parzen Notch Lan
     done
 done
 unset _a _f _d
+
+# Keyed parameters, GPU against CPU at three frames of one instance, out of order: a GPU render with the values of another
+# frame is another image (framesdiffer), and a frame that goes to the CPU fails (gpuframes=)
+tests+=(
+    "Transform GPU keyed|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@4=24,8 -s rotate@0=0 -s rotate@4=40 -s scale@0=1,1 -s scale@4=0.5,0.7 --window 118,112,132,122 --frames 3,0,1"
+    "Transform GPU keyed motion blur|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@4=16,6 -s rotate@0=0 -s rotate@4=40 -s scale@0=1,1 -s scale@4=0.5,0.7 motionBlur=1 downscaleFiltering=None --window 118,112,132,122 --frames 3,0,1"
+)

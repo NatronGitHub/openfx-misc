@@ -14,3 +14,8 @@ tests+=(
     "CImgSoften non-finite, +inf|net.sf.cimg.CImgSoften|filter|float|mean=0.5,1.5,0.5,1+tol=1e-6||--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=10,10 amount=1 --frames 0 --window 24,40,25,41"
     "CImgSoften non-finite, NaN|net.sf.cimg.CImgSoften|filter|float|mean=nan,0.5,0.5,1+tol=1e-6||--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=10,10 amount=1 --frames 0 --window 18,8,19,9"
 )
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CImgSoften GPU keyed Amount|net.sf.cimg.CImgSoften|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:8 -i Mask=none filter=5 size=6,6 -s amount@0=0.2 -s amount@4=1 --frames 3,0,1"
+)

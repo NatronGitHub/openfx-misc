@@ -69,3 +69,8 @@ tests+=(
     "CImgErode size 1000|net.sf.cimg.CImgErode|filter|float|maxsec=60||-i Source=rod:0,0,1920,1080 -i Mask=none size=1000,1000 --frames 0 --window 0,0,1920,1080"
 )
 unset _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CImgErode GPU keyed Size|net.sf.cimg.CImgErode|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=none -s size@0=1,2 -s size@4=13,6 --frames 3,0,1"
+)

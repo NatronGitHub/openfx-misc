@@ -1265,6 +1265,7 @@ public:
         , _transform(effect, this)
         , _ramp(effect, this)
     {
+        _transform.setDefaultColour({ 1., 1., 0. }); // light grey hardly shows on the noise
     }
 
 private:
