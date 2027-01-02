@@ -248,3 +248,10 @@ for _f in Impulse Box Bilinear Cubic Keys Simon Rifman Mitchell Parzen Notch Lan
     done
 done
 unset _a _f _d
+
+# Keyed parameters, GPU against CPU at three frames of one instance, out of order: a GPU render with the values of another
+# frame is another image (framesdiffer), and a frame that goes to the CPU fails (gpuframes=)
+tests+=(
+    "Transform GPU keyed|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@4=24,8 -s rotate@0=0 -s rotate@4=40 -s scale@0=1,1 -s scale@4=0.5,0.7 --window 118,112,132,122 --frames 3,0,1"
+    "Transform GPU keyed motion blur|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 -s translate@0=0,0 -s translate@4=16,6 -s rotate@0=0 -s rotate@4=40 -s scale@0=1,1 -s scale@4=0.5,0.7 motionBlur=1 downscaleFiltering=None --window 118,112,132,122 --frames 3,0,1"
+)

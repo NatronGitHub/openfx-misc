@@ -59,3 +59,8 @@ tests+=(
     "CImgDilate unprocessed A tile across the edge|net.sf.cimg.CImgDilate|filter|float|tile||-i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 premult=0 NatronOfxParamProcessA=0 --frames 0 --window 96,104,104,120"
 )
 unset _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CImgDilate GPU keyed Size|net.sf.cimg.CImgDilate|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=none -s size@0=1,2 -s size@4=13,6 --window 105,103,145,129 --frames 3,0,1"
+)

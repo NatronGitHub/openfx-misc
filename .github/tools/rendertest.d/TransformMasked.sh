@@ -68,3 +68,8 @@ tests+=(
     "TransformMasked GPU alpha not processed (CPU)|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||$_a -i Mask=none NatronOfxParamProcessA=0 --frames 0"
 )
 unset _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "TransformMasked GPU keyed Mix|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@80,90 center=125,116 rotate=20 -s mix@0=1 -s mix@4=0.2 --frames 3,0,1"
+)

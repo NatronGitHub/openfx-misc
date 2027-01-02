@@ -36,3 +36,9 @@ tests+=(
     "CornerPinMasked GPU motion blur mask mix 0.5|net.sf.openfx.CornerPinMaskedPlugin|general|float|nonconst||-i Source=checker:3 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@330,220 from1=0,0 from2=768,0 from3=768,576 from4=0,576 -s to1@0=300,200 -s to1@1=310,190 to2=420,180 to3=460,330 to4=330,300 motionBlur=1 mix=0.5 --frames 0 --window 320,210,440,300"
     "CornerPinMasked GPU perspective mask|net.sf.openfx.CornerPinMaskedPlugin|general|float|nonconst||-i Source=checker:3 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@330,220 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 --frames 0 --window 320,210,440,300"
 )
+
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CornerPinMasked GPU keyed Mix|net.sf.openfx.CornerPinMaskedPlugin|general|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:3 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@330,220 to1=300,200 to2=420,180 to3=460,330 to4=330,300 downscaleFiltering=None -s mix@0=1 -s mix@4=0.2 --window 320,210,410,300 --frames 3,0,1"
+)

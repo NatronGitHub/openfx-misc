@@ -82,3 +82,8 @@ tests+=(
     "ErodeBlur crossed thresholds beyond FLT_MAX|eu.cimg.ErodeBlur|filter|float|mean=1,1,1,1+tol=1e-6||$_a blur=-1e40 --window 18,8,19,9"
 )
 unset _a
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "ErodeBlur GPU keyed|eu.cimg.ErodeBlur|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=none -s size@0=-2,-2 -s size@4=6,6 -s blur@0=0.5 -s blur@4=2 --window 105,103,145,129 --frames 3,0,1"
+)

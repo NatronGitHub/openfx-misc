@@ -123,3 +123,9 @@ tests+=(
     "CornerPin GPU extra matrix|net.sf.openfx.CornerPinPlugin|filter|float|nonconst||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 transform_row1=1,0.1,0 transform_row2=0,1,0 transform_row3=0.0004,0.0002,1 filter=Cubic --frames 0 --window 280,180,400,280"
 )
 unset _a _d
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CornerPin GPU keyed corner|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:3 from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=300,200 to2=420,180 -s to3@0=460,330 -s to3@4=420,350 to4=330,300 downscaleFiltering=None --window 320,210,410,300 --frames 3,0,1"
+    "CornerPin GPU keyed corner motion blur|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:3 from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=300,200 to2=420,180 -s to3@0=460,330 -s to3@4=420,350 to4=330,300 downscaleFiltering=None motionBlur=1 --window 320,210,410,300 --frames 3,0,1"
+)

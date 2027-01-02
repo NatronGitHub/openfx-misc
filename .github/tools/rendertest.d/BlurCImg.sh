@@ -128,3 +128,8 @@ tests+=(
     # by the output alpha, the source's 0 there, where it was multiplied by the edge alpha
     "CImgBlur 4 Nearest, premult, unprocessed A margin|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0,0,0,0||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 boundary=1 expandRoD=1 premult=1 NatronOfxParamProcessA=0 --frames 0 --window 98,110,99,111"
 )
+
+# Keyed parameters, GPU against CPU at three frames, all rendered on the GPU, each with another image (see Transform.sh)
+tests+=(
+    "CImgBlur GPU keyed Size|net.sf.cimg.CImgBlur|filter|float|nonconst+framesdiffer+gpuframes=0,1,3||-i Source=checker:8 -i Mask=none filter=5 uniform=0 -s size@0=4,12 -s size@4=32,4 --frames 3,0,1"
+)
