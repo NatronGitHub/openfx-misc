@@ -28,6 +28,7 @@
 #include <cassert>
 #include <cmath>
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <optional>
 //#define DEBUG_TIME
@@ -51,55 +52,29 @@
 #error "include this file first only once, either with USE_OPENGL, or with USE_OSMESA"
 #endif
 
-#if defined(USE_OSMESA) || !( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-#define GL_GLEXT_PROTOTYPES
-#endif
-
 #ifdef USE_OSMESA
+#  define GL_GLEXT_PROTOTYPES
 #  include <GL/gl_mangle.h>
 // no GL/glu_mangle.h: Shadertoy doesn't use GLU, and an OSMesa may have no GLU (e.g. the
 // one of .github/tools/build-osmesa.sh, osmesa-install's BUILD_GLU=0)
 #  include <GL/osmesa.h>
 #  define RENDERFUNC renderMesa
-#  define contextAttached contextAttachedMesa
-#  define contextDetached contextDetachedMesa
 #  define ShadertoyShader ShadertoyShaderMesa // in case OpenGL and Mesa use different type definitions
 #else
 #  define RENDERFUNC renderGL
 #  define ShadertoyShader ShadertoyShaderOpenGL
 #endif
 
-#if !defined(USE_OSMESA) && defined(__APPLE__)
-#  ifndef GL_SILENCE_DEPRECATION
-#  define GL_SILENCE_DEPRECATION // Yes, we are still doing OpenGL 2.1
-#  endif
-#  include <OpenGL/gl.h>
-#  include <OpenGL/glext.h>
-//#  include <OpenGL/glu.h>
-#else
+#ifdef USE_OSMESA
 #  include <GL/gl.h>
 #  include <GL/glext.h>
-//#  include <GL/glu.h>
+#else
+#  include "glad.h" // loaded by OFX::OGLContext
+#  include "ofxsOGLRender.h"
 #endif
-
-#if defined(USE_OPENGL) && defined(__APPLE__)
-#  include "ofxsOGLCoreContext.h"
-// OpenGL 3.0, which gl.h does not declare (and gl3.h can't be included with it)
-extern "C" {
-extern void glBindVertexArray(GLuint array);
-extern void glDeleteVertexArrays(GLsizei n, const GLuint *arrays);
-extern void glGenVertexArrays(GLsizei n, GLuint *arrays);
-extern const GLubyte *glGetStringi(GLenum name, GLuint index);
-}
-#  ifndef GL_NUM_EXTENSIONS
-#  define GL_NUM_EXTENSIONS 0x821D
-#  endif
-#  ifndef GL_TEXTURE_SWIZZLE_RGBA
-#  define GL_TEXTURE_SWIZZLE_RGBA 0x8E46
-#  endif
-#endif
-#ifndef GL_VERTEX_ARRAY_BINDING
-#define GL_VERTEX_ARRAY_BINDING 0x85B5
+#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
 #endif
 
 #include "ofxsOGLDebug.h"
@@ -156,383 +131,109 @@ print_dbg(const char *format,
 
 #endif // ifndef DEBUG
 
-#if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-static
-PROC getProcAddress(LPCSTR lpszProc) {
-    return wglGetProcAddress(lpszProc);
-}
-
-static
-PROC getProcAddress(LPCSTR lpszProc1, LPCSTR lpszProc2) {
-    PROC ret = wglGetProcAddress(lpszProc1);
-    if (!ret) {
-        ret = wglGetProcAddress(lpszProc2);
-    }
-    return ret;
-}
-
-static
-PROC getProcAddress(LPCSTR lpszProc1, LPCSTR lpszProc2, LPCSTR lpszProc3) {
-    PROC ret = wglGetProcAddress(lpszProc1);
-    if (!ret) {
-        ret = wglGetProcAddress(lpszProc2);
-    }
-    if (!ret) {
-        ret = wglGetProcAddress(lpszProc3);
-    }
-    return ret;
-}
-#endif
-
 #define NBINPUTS SHADERTOY_NBINPUTS
 #define NBUNIFORMS SHADERTOY_NBUNIFORMS
-
-#if defined(USE_OPENGL) && defined(__APPLE__)
-// macOS has OpenGL 3.3 and above only in core-profile contexts, and the context of the host is an OpenGL 2.1 one
-// (which has the fixed-function pipeline): WebGL 2 shaders are rendered in a context of ours. The images of an OpenGL
-// render of the host go from one context to the other in GPU memory, see ofxsOGLCoreContext.h.
-#define SHADERTOY_CORE_CONTEXT
-#endif // USE_OPENGL && __APPLE__
+#define NBBUFFERS SHADERTOY_NBBUFFERS
+#define NBTABS SHADERTOY_NBTABS
 
 struct ShadertoyShader
 {
-    ShadertoyShader()
-        : language(ShadertoyPlugin::eShaderLanguageWebGL1)
-        , program(0)
-        , iResolutionLoc(-1)
-        , iTimeLoc(-1)
-        , iTimeDeltaLoc(-1)
-        , iFrameRateLoc(-1)
-        , iFrameLoc(-1)
-        , iChannelTimeLoc(-1)
-        , iMouseLoc(-1)
-        , iDateLoc(-1)
-        , iSampleRateLoc(-1)
-        , iChannelResolutionLoc(-1)
-        , ifFragCoordOffsetUniformLoc(-1)
-        , iRenderScaleLoc(-1)
-        , iChannelOffsetLoc(-1)
+    // The program of a tab
+    struct Pass
     {
-        std::fill(iChannelLoc, iChannelLoc + NBINPUTS, -1);
-        std::fill(iParamLoc, iParamLoc + NBUNIFORMS, -1);
-    }
-
-#ifdef SHADERTOY_CORE_CONTEXT
-    std::unique_ptr<OFX::OGLCoreContext> coreContext; // where WebGL 2 shaders are compiled and rendered, created by the first one
-    // the images of an OpenGL render of the host, kept for the next one: each uses as much GPU memory as an RGBA image
-    std::optional<OFX::OGLSharedImage> srcShared[NBINPUTS];
-    std::optional<OFX::OGLSharedImage> dstShared;
-    bool sharedImagesFailed = false; // the persistent message says so
-
-    // Give back the GPU memory of WebGL 2, once its program is deleted.
-    void releaseCoreContext()
-    {
-        for (auto& image : srcShared) {
-            image.reset();
+        Pass()
+            : program(0)
+            , iResolutionLoc(-1)
+            , iTimeLoc(-1)
+            , iTimeDeltaLoc(-1)
+            , iFrameRateLoc(-1)
+            , iFrameLoc(-1)
+            , iChannelTimeLoc(-1)
+            , iMouseLoc(-1)
+            , iDateLoc(-1)
+            , iSampleRateLoc(-1)
+            , iChannelResolutionLoc(-1)
+            , ifFragCoordOffsetUniformLoc(-1)
+            , iRenderScaleLoc(-1)
+            , iChannelOffsetLoc(-1)
+        {
+            std::fill(iChannelLoc, iChannelLoc + NBINPUTS, -1);
+            std::fill(iParamLoc, iParamLoc + NBUNIFORMS, -1);
         }
-        dstShared.reset();
-        coreContext.reset();
-    }
+
+        GLuint program;
+        GLint iResolutionLoc;
+        GLint iTimeLoc;
+        GLint iTimeDeltaLoc;
+        GLint iFrameRateLoc;
+        GLint iFrameLoc;
+        GLint iChannelTimeLoc;
+        GLint iMouseLoc;
+        GLint iDateLoc;
+        GLint iSampleRateLoc;
+        GLint iChannelResolutionLoc;
+        GLint ifFragCoordOffsetUniformLoc;
+        GLint iRenderScaleLoc;
+        GLint iChannelOffsetLoc;
+        GLint iParamLoc[NBUNIFORMS];
+        GLint iChannelLoc[NBINPUTS];
+    };
+
+#ifdef USE_OPENGL
+    std::unique_ptr<OFX::OGLContext> context; // the one of this language, made by the first render
+    bool renderFailed = false; // the persistent message says so
 #endif
-    ShadertoyPlugin::ShaderLanguageEnum language; // the language of the last compilation
+    ShadertoyPlugin::ShaderLanguageEnum language = ShadertoyPlugin::eShaderLanguageWebGL1; // the language of the last compilation
     std::string error; // the persistent message of the last compilation, if it failed
-    GLuint program;
-    GLint iResolutionLoc;
-    GLint iTimeLoc;
-    GLint iTimeDeltaLoc;
-    GLint iFrameRateLoc;
-    GLint iFrameLoc;
-    GLint iChannelTimeLoc;
-    GLint iMouseLoc;
-    GLint iDateLoc;
-    GLint iSampleRateLoc;
-    GLint iChannelResolutionLoc;
-    GLint ifFragCoordOffsetUniformLoc;
-    GLint iRenderScaleLoc;
-    GLint iChannelOffsetLoc;
-    GLint iParamLoc[NBUNIFORMS];
-    GLint iChannelLoc[NBINPUTS];
+    Pass passes[NBTABS]; // by TabEnum
 };
 
-#if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-// for i in `fgrep "static PFN" ShadertoyRender.h |sed -e s@//@@ |awk '{print $2}'|fgrep -v i`; do fgrep $i /opt/osmesa/include/GL/glext.h ; done
-
-// Program
-#ifndef GL_VERSION_1_4
-#define GL_MIRRORED_REPEAT                0x8370
-#endif
-
-#ifndef GL_VERSION_2_0
-typedef GLuint (APIENTRYP PFNGLCREATEPROGRAMPROC)(void);
-typedef void (APIENTRYP PFNGLDELETEPROGRAMPROC)(GLuint program);
-typedef void (APIENTRYP PFNGLUSEPROGRAMPROC)(GLuint program);
-typedef void (APIENTRYP PFNGLATTACHSHADERPROC)(GLuint program, GLuint shader);
-typedef void (APIENTRYP PFNGLDETACHSHADERPROC)(GLuint program, GLuint shader);
-typedef void (APIENTRYP PFNGLLINKPROGRAMPROC)(GLuint program);
-typedef void (APIENTRYP PFNGLGETPROGRAMIVPROC)(GLuint program, GLenum pname, GLint *params);
-typedef void (APIENTRYP PFNGLGETPROGRAMINFOLOGPROC)(GLuint program, GLsizei bufSize, GLsizei *length, GLchar *infoLog);
-typedef void (APIENTRYP PFNGLGETSHADERINFOLOGPROC)(GLuint shader, GLsizei bufSize, GLsizei *length, GLchar *infoLog);
-typedef GLint (APIENTRYP PFNGLGETUNIFORMLOCATIONPROC)(GLuint program, const GLchar *name);
-typedef void (APIENTRYP PFNGLGETUNIFORMFVPROC)(GLuint program, GLint location, GLfloat *params);
-typedef void (APIENTRYP PFNGLGETUNIFORMIVPROC)(GLuint program, GLint location, GLint *params);
-typedef void (APIENTRYP PFNGLGETVERTEXATTRIBDVPROC)(GLuint index, GLenum pname, GLdouble *params);
-typedef void (APIENTRYP PFNGLGETVERTEXATTRIBFVPROC)(GLuint index, GLenum pname, GLfloat *params);
-typedef void (APIENTRYP PFNGLGETVERTEXATTRIBIVPROC)(GLuint index, GLenum pname, GLint *params);
-typedef void (APIENTRYP PFNGLGETVERTEXATTRIBPOINTERVPROC)(GLuint index, GLenum pname, void **pointer);
-typedef GLboolean (APIENTRYP PFNGLISPROGRAMPROC)(GLuint program);
-typedef void (APIENTRYP PFNGLUNIFORM1IPROC)(GLint location, GLint v0);
-typedef void (APIENTRYP PFNGLUNIFORM2IPROC)(GLint location, GLint v0, GLint v1);
-typedef void (APIENTRYP PFNGLUNIFORM3IPROC)(GLint location, GLint v0, GLint v1, GLint v2);
-typedef void (APIENTRYP PFNGLUNIFORM4IPROC)(GLint location, GLint v0, GLint v1, GLint v2, GLint v3);
-typedef void (APIENTRYP PFNGLUNIFORM1IVPROC)(GLint location, GLsizei count, const GLint *value);
-typedef void (APIENTRYP PFNGLUNIFORM2IVPROC)(GLint location, GLsizei count, const GLint *value);
-typedef void (APIENTRYP PFNGLUNIFORM3IVPROC)(GLint location, GLsizei count, const GLint *value);
-typedef void (APIENTRYP PFNGLUNIFORM4IVPROC)(GLint location, GLsizei count, const GLint *value);
-typedef void (APIENTRYP PFNGLUNIFORM1FPROC)(GLint location, GLfloat v0);
-typedef void (APIENTRYP PFNGLUNIFORM2FPROC)(GLint location, GLfloat v0, GLfloat v1);
-typedef void (APIENTRYP PFNGLUNIFORM3FPROC)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
-typedef void (APIENTRYP PFNGLUNIFORM4FPROC)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3);
-typedef void (APIENTRYP PFNGLUNIFORM1FVPROC)(GLint location, GLsizei count, const GLfloat *value);
-typedef void (APIENTRYP PFNGLUNIFORM2FVPROC)(GLint location, GLsizei count, const GLfloat *value);
-typedef void (APIENTRYP PFNGLUNIFORM3FVPROC)(GLint location, GLsizei count, const GLfloat *value);
-typedef void (APIENTRYP PFNGLUNIFORM4FVPROC)(GLint location, GLsizei count, const GLfloat *value);
-typedef void (APIENTRYP PFNGLUNIFORMMATRIX4FVPROC)(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
-typedef GLint (APIENTRYP PFNGLGETATTRIBLOCATIONPROC)(GLuint program, const GLchar *name);
-typedef void (APIENTRYP PFNGLVERTEXATTRIB1FPROC)(GLuint index, GLfloat x);
-typedef void (APIENTRYP PFNGLVERTEXATTRIB1FVPROC)(GLuint index, const GLfloat *v);
-typedef void (APIENTRYP PFNGLVERTEXATTRIB2FVPROC)(GLuint index, const GLfloat *v);
-typedef void (APIENTRYP PFNGLVERTEXATTRIB3FVPROC)(GLuint index, const GLfloat *v);
-typedef void (APIENTRYP PFNGLVERTEXATTRIB4FVPROC)(GLuint index, const GLfloat *v);
-typedef void (APIENTRYP PFNGLVERTEXATTRIBPOINTERPROC)(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer);
-typedef void (APIENTRYP PFNGLENABLEVERTEXATTRIBARRAYPROC)(GLuint index);
-typedef void (APIENTRYP PFNGLDISABLEVERTEXATTRIBARRAYPROC)(GLuint index);
-typedef void (APIENTRYP PFNGLGETACTIVEATTRIBPROC)(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLint *size, GLenum *type, GLchar *name);
-typedef void (APIENTRYP PFNGLBINDATTRIBLOCATIONPROC)(GLuint program, GLuint index, const GLchar *name);
-typedef void (APIENTRYP PFNGLGETACTIVEUNIFORMPROC)(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLint *size, GLenum *type, GLchar *name);
-#endif
-static PFNGLCREATEPROGRAMPROC glCreateProgram = NULL;
-static PFNGLDELETEPROGRAMPROC glDeleteProgram = NULL;
-static PFNGLUSEPROGRAMPROC glUseProgram = NULL;
-static PFNGLATTACHSHADERPROC glAttachShader = NULL;
-static PFNGLDETACHSHADERPROC glDetachShader = NULL;
-static PFNGLLINKPROGRAMPROC glLinkProgram = NULL;
-static PFNGLGETPROGRAMIVPROC glGetProgramiv = NULL;
-static PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog = NULL;
-static PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog = NULL;
-static PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation = NULL;
-static PFNGLGETUNIFORMFVPROC glGetUniformfv = NULL;
-static PFNGLGETUNIFORMIVPROC glGetUniformiv = NULL;
-//static PFNGLGETVERTEXATTRIBDVPROC glGetVertexAttribdv = NULL;
-//static PFNGLGETVERTEXATTRIBFVPROC glGetVertexAttribfv = NULL;
-//static PFNGLGETVERTEXATTRIBIVPROC glGetVertexAttribiv = NULL;
-//static PFNGLGETVERTEXATTRIBPOINTERVPROC glGetVertexAttribPointerv = NULL;
-//static PFNGLISPROGRAMPROC glIsProgram = NULL;
-static PFNGLUNIFORM1IPROC glUniform1i = NULL;
-static PFNGLUNIFORM2IPROC glUniform2i = NULL;
-static PFNGLUNIFORM3IPROC glUniform3i = NULL;
-static PFNGLUNIFORM4IPROC glUniform4i = NULL;
-static PFNGLUNIFORM1IVPROC glUniform1iv = NULL;
-static PFNGLUNIFORM2IVPROC glUniform2iv = NULL;
-static PFNGLUNIFORM3IVPROC glUniform3iv = NULL;
-static PFNGLUNIFORM4IVPROC glUniform4iv = NULL;
-static PFNGLUNIFORM1FPROC glUniform1f = NULL;
-static PFNGLUNIFORM2FPROC glUniform2f = NULL;
-static PFNGLUNIFORM3FPROC glUniform3f = NULL;
-static PFNGLUNIFORM4FPROC glUniform4f = NULL;
-static PFNGLUNIFORM1FVPROC glUniform1fv = NULL;
-static PFNGLUNIFORM2FVPROC glUniform2fv = NULL;
-static PFNGLUNIFORM3FVPROC glUniform3fv = NULL;
-static PFNGLUNIFORM4FVPROC glUniform4fv = NULL;
-static PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv = NULL;
-static PFNGLGETATTRIBLOCATIONPROC glGetAttribLocation = NULL;
-static PFNGLVERTEXATTRIB1FPROC glVertexAttrib1f = NULL;
-static PFNGLVERTEXATTRIB1FVPROC glVertexAttrib1fv = NULL;
-static PFNGLVERTEXATTRIB2FVPROC glVertexAttrib2fv = NULL;
-static PFNGLVERTEXATTRIB3FVPROC glVertexAttrib3fv = NULL;
-static PFNGLVERTEXATTRIB4FVPROC glVertexAttrib4fv = NULL;
-static PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer = NULL;
-static PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray = NULL;
-static PFNGLDISABLEVERTEXATTRIBARRAYPROC glDisableVertexAttribArray = NULL;
-static PFNGLGETACTIVEATTRIBPROC glGetActiveAttrib = NULL;
-static PFNGLBINDATTRIBLOCATIONPROC glBindAttribLocation = NULL;
-static PFNGLGETACTIVEUNIFORMPROC glGetActiveUniform = NULL;
-
-// Shader
-#ifndef GL_VERSION_2_0
-typedef GLuint (APIENTRYP PFNGLCREATESHADERPROC)(GLenum type);
-typedef void (APIENTRYP PFNGLDELETESHADERPROC)(GLuint shader);
-typedef void (APIENTRYP PFNGLSHADERSOURCEPROC)(GLuint shader, GLsizei count, const GLchar *const*string, const GLint *length);
-typedef void (APIENTRYP PFNGLCOMPILESHADERPROC)(GLuint shader);
-typedef void (APIENTRYP PFNGLGETSHADERIVPROC)(GLuint shader, GLenum pname, GLint *params);
-typedef GLboolean (APIENTRYP PFNGLISSHADERPROC)(GLuint shader);
-#endif
-static PFNGLCREATESHADERPROC glCreateShader = NULL;
-static PFNGLDELETESHADERPROC glDeleteShader = NULL;
-static PFNGLSHADERSOURCEPROC glShaderSource = NULL;
-static PFNGLCOMPILESHADERPROC glCompileShader = NULL;
-static PFNGLGETSHADERIVPROC glGetShaderiv = NULL;
-//static PFNGLISSHADERPROC glIsShader = NULL;
-
-// VBO
-#ifndef GL_VERSION_1_5
-typedef void (APIENTRYP PFNGLGENBUFFERSPROC)(GLsizei n, GLuint *buffers);
-typedef void (APIENTRYP PFNGLBINDBUFFERPROC)(GLenum target, GLuint buffer);
-typedef void (APIENTRYP PFNGLBUFFERDATAPROC)(GLenum target, GLsizeiptr size, const void *data, GLenum usage);
-#endif
-static PFNGLGENBUFFERSPROC glGenBuffers = NULL;
-static PFNGLBINDBUFFERPROC glBindBuffer = NULL;
-static PFNGLBUFFERDATAPROC glBufferData = NULL;
-
-//Multitexture
-#ifndef GL_VERSION_1_3
-typedef void (APIENTRYP PFNGLACTIVETEXTUREARBPROC)(GLenum texture);
-#endif
-#ifndef GL_VERSION_1_3_DEPRECATED
-typedef void (APIENTRYP PFNGLCLIENTACTIVETEXTUREPROC)(GLenum texture);
-typedef void (APIENTRYP PFNGLMULTITEXCOORD2FROC)(GLenum target, GLfloat s, GLfloat t);
-#endif
-static PFNGLACTIVETEXTUREARBPROC glActiveTexture = NULL;
-//static PFNGLCLIENTACTIVETEXTUREPROC glClientActiveTexture = NULL;
-//static PFNGLMULTITEXCOORD2FPROC glMultiTexCoord2f = NULL;
-
-// Framebuffers
-#ifndef GL_ARB_framebuffer_object
-typedef GLboolean (APIENTRYP PFNGLISFRAMEBUFFERPROC)(GLuint framebuffer);
-typedef void (APIENTRYP PFNGLBINDFRAMEBUFFERPROC)(GLenum target, GLuint framebuffer);
-typedef void (APIENTRYP PFNGLDELETEFRAMEBUFFERSPROC)(GLsizei n, const GLuint *framebuffers);
-typedef void (APIENTRYP PFNGLGENFRAMEBUFFERSPROC)(GLsizei n, GLuint *framebuffers);
-typedef GLenum (APIENTRYP PFNGLCHECKFRAMEBUFFERSTATUSPROC)(GLenum target);
-typedef void (APIENTRYP PFNGLFRAMEBUFFERTEXTURE1DPROC)(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level);
-typedef void (APIENTRYP PFNGLFRAMEBUFFERTEXTURE2DPROC)(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level);
-typedef void (APIENTRYP PFNGLFRAMEBUFFERTEXTURE3DPROC)(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level, GLint zoffset);
-typedef void (APIENTRYP PFNGLFRAMEBUFFERRENDERBUFFERPROC)(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer);
-typedef void (APIENTRYP PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC)(GLenum target, GLenum attachment, GLenum pname, GLint *params);
-typedef void (APIENTRYP PFNGLGENERATEMIPMAPPROC)(GLenum target);
-#endif
-//static PFNGLISFRAMEBUFFERPROC glIsFramebuffer = NULL;
-static PFNGLBINDFRAMEBUFFERPROC glBindFramebuffer = NULL;
-static PFNGLDELETEFRAMEBUFFERSPROC glDeleteFramebuffers = NULL;
-static PFNGLGENFRAMEBUFFERSPROC glGenFramebuffers = NULL;
-static PFNGLCHECKFRAMEBUFFERSTATUSPROC glCheckFramebufferStatus = NULL;
-//PFNGLFRAMEBUFFERTEXTURE1DPROC glFramebufferTexture1D = NULL;
-static PFNGLFRAMEBUFFERTEXTURE2DPROC glFramebufferTexture2D = NULL;
-//PFNGLFRAMEBUFFERTEXTURE3DPROC glFramebufferTexture3D = NULL;
-static PFNGLFRAMEBUFFERRENDERBUFFERPROC glFramebufferRenderbuffer = NULL;
-//PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC glGetFramebufferAttachmentParameteriv = NULL;
-static PFNGLGENERATEMIPMAPPROC glGenerateMipmap = NULL;
-#ifndef GL_VERSION_2_0
-typedef void (APIENTRYP PFNGLDRAWBUFFERSPROC) (GLsizei n, const GLenum *bufs);
-#endif
-static PFNGLDRAWBUFFERSPROC glDrawBuffers = NULL;
-
-#ifdef USE_DEPTH
-typedef void (APIENTRYP PFNGLGENRENDERBUFFERSPROC)(GLsizei n, GLuint* renderbuffers);
-typedef void (APIENTRYP PFNGLBINDRENDERBUFFERPROC)(GLenum target, GLuint renderbuffer);
-typedef void (APIENTRYP PFNGLRENDERBUFFERSTORAGEPROC)(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
-typedef void (APIENTRYP PFNGLDELETERENDERBUFFERSPROC)(GLsizei n, const GLuint* renderbuffers);
-static PFNGLGENRENDERBUFFERSPROC glGenRenderbuffers;
-static PFNGLBINDRENDERBUFFERPROC glBindRenderbuffer;
-static PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage;
-static PFNGLDELETERENDERBUFFERSPROC glDeleteRenderbuffers;
-#endif
-
-// Sync Objects https://www.opengl.org/wiki/Sync_Object
-#ifndef GL_ARB_sync
-//typedef GLsync (APIENTRYP PFNGLFENCESYNCPROC)(GLenum condition, GLbitfield flags);
-//typedef GLboolean (APIENTRYP PFNGLISSYNCPROC)(GLsync sync);
-//typedef void (APIENTRYP PFNGLDELETESYNCPROC)(GLsync sync);
-//typedef GLenum (APIENTRYP PFNGLCLIENTWAITSYNCPROC)(GLsync sync, GLbitfield flags, GLuint64 timeout);
-//typedef void (APIENTRYP PFNGLWAITSYNCPROC)(GLsync sync, GLbitfield flags, GLuint64 timeout);
-#endif
-#ifndef GL_ARB_vertex_array_object
-typedef void (APIENTRYP PFNGLBINDVERTEXARRAYPROC)(GLuint array);
-typedef void (APIENTRYP PFNGLDELETEVERTEXARRAYSPROC)(GLsizei n, const GLuint *arrays);
-typedef void (APIENTRYP PFNGLGENVERTEXARRAYSPROC)(GLsizei n, GLuint *arrays);
-#endif
-static PFNGLBINDVERTEXARRAYPROC glBindVertexArray = NULL;
-static PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays = NULL;
-static PFNGLGENVERTEXARRAYSPROC glGenVertexArrays = NULL;
-
-//static PFNGLFENCESYNCPROC glFenceSync = NULL;
-//static PFNGLISSYNCPROC glIsSync = NULL;
-//static PFNGLDELETESYNCPROC glDeleteSync = NULL;
-//static PFNGLCLIENTWAITSYNCPROC glClientWaitSync = NULL;
-//static PFNGLWAITSYNCPROC glWaitSync = NULL;
-
-#endif // if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-
-// Delete the GL program of a shader. The GL context that owns the program must be current (except our own context,
-// see SHADERTOY_CORE_CONTEXT): deleting the ShadertoyShader alone would leak the program on each context detach.
+// Delete the GL programs of a shader, in the context that owns them, which is current.
 static
 void
-deleteShaderProgram(ShadertoyShader* shader)
+deletePasses(ShadertoyShader* shader)
+{
+    for (ShadertoyShader::Pass& pass : shader->passes) {
+        glDeleteProgram(pass.program); // (0 is ignored)
+        pass.program = 0;
+    }
+}
+
+// The same, from any context: deleting the ShadertoyShader alone would leak them.
+static
+void
+deleteShaderPrograms(ShadertoyShader* shader)
 {
     if (!shader) {
         return;
     }
-#if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-    // glDeleteProgram is a function pointer, loaded in contextAttached()
-    if (glDeleteProgram == NULL) {
-        shader->program = 0;
+#ifdef USE_OPENGL
+    if (!shader->context) {
+        return; // no program yet
+    }
+    const OFX::OGLRender render(*shader->context);
+    if (!render) {
+        for (ShadertoyShader::Pass& pass : shader->passes) {
+            pass.program = 0; // the host has deleted its context, or will
+        }
 
         return;
     }
 #endif
-    if (shader->program) {
-#ifdef SHADERTOY_CORE_CONTEXT
-        std::optional<OFX::OGLCoreContext::Scope> coreContext;
-        if (shader->language == ShadertoyPlugin::eShaderLanguageWebGL2) {
-            coreContext.emplace(*shader->coreContext);
-            if (!*coreContext) {
-                shader->program = 0; // it will be deleted with its context
-
-                return;
-            }
-        }
-#endif
-        glDeleteProgram(shader->program);
-        shader->program = 0;
-    }
+    deletePasses(shader);
 }
 
+// The largest anisotropy of the current context, whose extensions are these, or 0.
 static
-int
-glutExtensionSupported( const char* extension )
+float
+getMaxAnisotropy(const std::string& extensions)
 {
-    const char *extensions, *start;
-    const size_t len = std::strlen( extension );
-
-    /* Make sure there is a current window, and thus a current context available */
-    //FREEGLUT_EXIT_IF_NOT_INITIALISED ( "glutExtensionSupported" );
-    //freeglut_return_val_if_fail( fgStructure.CurrentWindow != NULL, 0 );
-
-    if ( std::strchr(extension, ' ') ) {
-        return 0;
-    }
-    start = extensions = (const char *) glGetString(GL_EXTENSIONS);
-
-    /* XXX consider printing a warning to stderr that there's no current
-     * rendering context.
-     */
-    //freeglut_return_val_if_fail( extensions != NULL, 0 );
-    if (extensions == NULL) {
-        return 0;
+    GLfloat value = 0.f;
+    if ( (' ' + extensions + ' ').find(" GL_EXT_texture_filter_anisotropic ") != std::string::npos ) {
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &value);
     }
 
-    while (1) {
-        const char *p = std::strstr(extensions, extension);
-        if (!p) {
-            return 0;  /* not found */
-        }
-        /* check that the match isn't a super string */
-        if ( ( (p == start) || (p[-1] == ' ') ) && ( (p[len] == ' ') || (p[len] == 0) ) ) {
-            return 1;
-        }
-        /* skip the false match and continue */
-        extensions = p + len;
-    }
-
-    return 0;
+    return value;
 }
 
 static inline
@@ -567,9 +268,8 @@ struct ShadertoyPlugin::OSMesaPrivate
             // make the context current, with a dummy buffer
             unsigned char buffer[4];
             OSMesaMakeCurrent(_ctx, buffer, GL_UNSIGNED_BYTE, 1, 1);
-            _effect->contextDetachedMesa(NULL);
             // the program belongs to this context, which is about to be destroyed
-            deleteShaderProgram( (ShadertoyShader*)_openGLContextData.imageShader );
+            deleteShaderPrograms( (ShadertoyShader*)_openGLContextData.imageShader );
             OSMesaMakeCurrent(_ctx, NULL, 0, 0, 0); // detach buffer from context
             OSMesaMakeCurrent(NULL, NULL, 0, 0, 0); // disactivate the context (not really recessary)
             OSMesaDestroyContext( _ctx );
@@ -610,10 +310,9 @@ struct ShadertoyPlugin::OSMesaPrivate
                 // make the context current, with a dummy buffer
                 unsigned char buffer[4];
                 OSMesaMakeCurrent(_ctx, buffer, GL_UNSIGNED_BYTE, 1, 1);
-                _effect->contextDetachedMesa(NULL);
                 // the program belongs to this context, which is about to be destroyed:
                 // delete it, and do not delete its stale name in the new context
-                deleteShaderProgram( (ShadertoyShader*)_openGLContextData.imageShader );
+                deleteShaderPrograms( (ShadertoyShader*)_openGLContextData.imageShader );
                 OSMesaMakeCurrent(_ctx, NULL, 0, 0, 0); // detach buffer from context
                 OSMesaMakeCurrent(NULL, NULL, 0, 0, 0); // disactivate the context (not really recessary)
                 OSMesaDestroyContext( _ctx );
@@ -679,20 +378,11 @@ struct ShadertoyPlugin::OSMesaPrivate
         OSMesaPixelStore(OSMESA_Y_UP, yUp);
         OSMesaPixelStore(OSMESA_ROW_LENGTH, rowLength);
         if (newContext) {
-            _effect->contextAttachedMesa(false);
             OpenGLContextData* contextData = &_openGLContextData;
             // force recompiling the shader
             contextData->imageShaderID = 0;
             contextData->imageShaderUniformsID = 0;
-            contextData->haveAniso = glutExtensionSupported("GL_EXT_texture_filter_anisotropic");
-            if (contextData->haveAniso) {
-                GLfloat MaxAnisoMax;
-                glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &MaxAnisoMax);
-                contextData->maxAnisoMax = MaxAnisoMax;
-                DPRINT( ("GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = %f\n", contextData->maxAnisoMax) );
-            } else {
-                contextData->maxAnisoMax = 1.;
-            }
+            contextData->maxAnisoMax = getMaxAnisotropy( (const char*)glGetString(GL_EXTENSIONS) );
         } else {
             // set viewport
             glViewport(0, 0, width, height);
@@ -1164,22 +854,28 @@ removeLineStartingWith(std::string& str,
     }
 }
 
-// The fragment shader of the Image Shader source str: the header of its language, the samplers, then str (whose lines
-// keep their numbers in the compiler's messages), and main() if the header does not have it.
+// The fragment shader of a tab: the header of its language, the samplers, the source of Common, that of the tab (the lines
+// of both keep their numbers in the compiler's messages, see nameLogTabs()), and main() if the header does not have it.
 static std::string
-imageShaderSource(std::string str,
-                  ShadertoyPlugin::ShaderLanguageEnum language)
+fragmentShaderSource(std::string source,
+                     std::string common,
+                     ShadertoyPlugin::ShaderLanguageEnum language)
 {
-    removeLineStartingWith(str, "const vec2 iRenderScale");
-    removeLineStartingWith(str, "const vec2 iChannelOffset");
+    for (std::string* str : {&source, &common}) {
+        removeLineStartingWith(*str, "const vec2 iRenderScale");
+        removeLineStartingWith(*str, "const vec2 iChannelOffset");
+    }
     const bool isWebGL2 = (language == ShadertoyPlugin::eShaderLanguageWebGL2);
     std::string fsSource = isWebGL2 ? fsHeaderWebGL2 : fsHeader;
     for (unsigned i = 0; i < NBINPUTS; ++i) {
         fsSource += std::string("uniform sampler2D iChannel") + (char)('0' + i) + ";\n";
     }
     // the number of the #line directive is that of the next line since GLSL 3.30, of its own line before
-    fsSource += isWebGL2 ? "#line 1\n" : "#line 0\n";
-    fsSource += str + '\n';
+    const std::string line = isWebGL2 ? "#line 1" : "#line 0";
+    if ( !isBlank(common) ) {
+        fsSource += line + " 1\n" + common + '\n';
+    }
+    fsSource += line + " 0\n" + source + '\n';
     if (!isWebGL2) {
         fsSource += fsFooter;
     }
@@ -1187,60 +883,57 @@ imageShaderSource(std::string str,
     return fsSource;
 }
 
-// Compile and link the fragment shader into shadertoy->program, and get the locations of the
+// Compile and link the fragment shader into pass.program, and get the locations of the
 // builtin uniforms. Returns false, with the compiler log in errstr, if it fails.
 static bool
-compileProgram(ShadertoyShader* shadertoy,
+compileProgram(ShadertoyShader::Pass& pass,
+               ShadertoyPlugin::ShaderLanguageEnum language,
                const char* fragmentShader,
                std::string& errstr)
 {
-    const std::string& vertexShader = (shadertoy->language == ShadertoyPlugin::eShaderLanguageWebGL2) ? vsSourceWebGL2 : vsSource;
+    const std::string& vertexShader = (language == ShadertoyPlugin::eShaderLanguageWebGL2) ? vsSourceWebGL2 : vsSource;
     const GLuint program = compileAndLinkProgram(vertexShader.c_str(), fragmentShader, errstr);
-    shadertoy->program = program;
+    pass.program = program;
     if (program == 0) {
         return false;
     }
-    shadertoy->iResolutionLoc        = glGetUniformLocation(program, "iResolution");
-    shadertoy->iTimeLoc        = glGetUniformLocation(program, "iTime");
-    if (shadertoy->iTimeLoc == -1) {
+    pass.iResolutionLoc        = glGetUniformLocation(program, "iResolution");
+    pass.iTimeLoc        = glGetUniformLocation(program, "iTime");
+    if (pass.iTimeLoc == -1) {
         // for backward compatibility with older (pre-0.9.3) shaders
-        shadertoy->iTimeLoc        = glGetUniformLocation(program, "iGlobalTime");
+        pass.iTimeLoc        = glGetUniformLocation(program, "iGlobalTime");
     }
-    shadertoy->iTimeDeltaLoc         = glGetUniformLocation(program, "iTimeDelta");
-    shadertoy->iFrameRateLoc         = glGetUniformLocation(program, "iFrameRate");
-    shadertoy->iFrameLoc             = glGetUniformLocation(program, "iFrame");
-    shadertoy->iChannelTimeLoc       = glGetUniformLocation(program, "iChannelTime");
-    shadertoy->iMouseLoc             = glGetUniformLocation(program, "iMouse");
-    shadertoy->iDateLoc              = glGetUniformLocation(program, "iDate");
-    shadertoy->iSampleRateLoc        = glGetUniformLocation(program, "iSampleRate");
-    shadertoy->iChannelResolutionLoc = glGetUniformLocation(program, "iChannelResolution");
-    shadertoy->ifFragCoordOffsetUniformLoc = glGetUniformLocation(program, "ifFragCoordOffsetUniform");
-    shadertoy->iRenderScaleLoc = glGetUniformLocation(program, "iRenderScale");
-    shadertoy->iChannelOffsetLoc = glGetUniformLocation(program, "iChannelOffset");
+    pass.iTimeDeltaLoc         = glGetUniformLocation(program, "iTimeDelta");
+    pass.iFrameRateLoc         = glGetUniformLocation(program, "iFrameRate");
+    pass.iFrameLoc             = glGetUniformLocation(program, "iFrame");
+    pass.iChannelTimeLoc       = glGetUniformLocation(program, "iChannelTime");
+    pass.iMouseLoc             = glGetUniformLocation(program, "iMouse");
+    pass.iDateLoc              = glGetUniformLocation(program, "iDate");
+    pass.iSampleRateLoc        = glGetUniformLocation(program, "iSampleRate");
+    pass.iChannelResolutionLoc = glGetUniformLocation(program, "iChannelResolution");
+    pass.ifFragCoordOffsetUniformLoc = glGetUniformLocation(program, "ifFragCoordOffsetUniform");
+    pass.iRenderScaleLoc = glGetUniformLocation(program, "iRenderScale");
+    pass.iChannelOffsetLoc = glGetUniformLocation(program, "iChannelOffset");
     char iChannelX[10] = "iChannelX"; // index 8 holds the channel character
     assert(NBINPUTS < 10 && iChannelX[8] == 'X');
     for (unsigned i = 0; i < NBINPUTS; ++i) {
         iChannelX[8] = '0' + (char)i;
-        shadertoy->iChannelLoc[i] = glGetUniformLocation(shadertoy->program, iChannelX);
-        //printf("%s -> %d\n", iChannelX, (int)shadertoy->iChannelLoc[i]);
+        pass.iChannelLoc[i] = glGetUniformLocation(pass.program, iChannelX);
+        //printf("%s -> %d\n", iChannelX, (int)pass.iChannelLoc[i]);
     }
 
     return true;
 }
 
-// List what the uniforms of program tell (ImageShaderParams): the inputs (iChannel*) it uses,
-// whether it uses iMouse, and the extra parameters. bbox is the current BBox parameter, that the
-// shader source may override.
+// Add what the uniforms of the program of a tab tell to params: whether it uses iMouse, and the extra parameters, except
+// those of the tabs before it. source is the code of Common and of the tab.
 static void
 listShaderParams(GLuint program,
-                 const char* fragmentShader,
+                 const char* source,
                  bool isWebGL2,
-                 ShadertoyPlugin::BBoxEnum bbox,
                  ShadertoyPlugin::ImageShaderParams& params)
 {
-    params.hasMouse = false;
-
-    params.extraParameters.clear();
+    std::vector<ShadertoyPlugin::ExtraParameter> extraParameters;
     {
         // go through the uniforms, and list extra parameters
 
@@ -1260,7 +953,6 @@ listShaderParams(GLuint program,
         if (count > 0) {
             //DPRINT( ("Active Uniforms: %d\n", count) );
         }
-        params.inputEnabled.assign(NBINPUTS, false);
         for (i = 0; i < count; i++) {
             name.resize((unsigned)bufSize);
             glGetActiveUniform(program, (GLuint)i, bufSize, &length, &size, &type, &name[0]);
@@ -1270,24 +962,14 @@ listShaderParams(GLuint program,
             GLint loc = glGetUniformLocation(program, &name[0]);
 
             if (loc >= 0) {
-                if ( starts_with(name, "iChannel") ) {
-                    for (unsigned j = 0; j < NBINPUTS; ++j) {
-                        if ( name == ( std::string("iChannel") + (char)('0' + j) ) ) {
-                            params.inputEnabled[j] = true;
-                            getChannelInfo(fragmentShader, j, params.inputLabel[j], params.inputHint[j], params.inputFilter[j], params.inputWrap[j]);
-                            loc = -1; // go to next uniform
-                            break;
-                        }
-                    }
-                }
-
                 // mark if shader has mouse params
                 if (name == "iMouse") {
                     params.hasMouse = true;
                     continue;
                 }
 
-                if ( (name == "iResolution") ||
+                if ( ( (name.size() == 9) && starts_with(name, "iChannel") && (name[8] >= '0') && (name[8] < '0' + NBINPUTS) ) ||
+                     (name == "iResolution") ||
                      ( name == "iTime") ||
                      ( name == "iGlobalTime") ||
                      ( name == "iTimeDelta") ||
@@ -1396,16 +1078,18 @@ listShaderParams(GLuint program,
                 }
 
                 // parse hint/min/max from comment
-                getExtraParameterInfo(fragmentShader, p);
+                getExtraParameterInfo(source, p);
 
-                params.extraParameters.push_back(p);
+                const bool isKnown = std::any_of(params.extraParameters.begin(), params.extraParameters.end(), [&](const ShadertoyPlugin::ExtraParameter& other) { return other.getName() == name; });
+                if (!isKnown) {
+                    extraParameters.push_back(p);
+                }
             } // if (loc >= 0)
-            params.bbox = bbox;
-            getBboxInfo(fragmentShader, params.bbox);
         } // for (i = 0; i < count; i++) {
     }
 
-    std::sort(params.extraParameters.begin(), params.extraParameters.end(), ShadertoyPlugin::ExtraParameter::less_than_pos());
+    std::sort(extraParameters.begin(), extraParameters.end(), ShadertoyPlugin::ExtraParameter::less_than_pos());
+    params.extraParameters.insert( params.extraParameters.end(), extraParameters.begin(), extraParameters.end() );
 }
 
 // The size of a sample of this type.
@@ -1527,7 +1211,7 @@ getGlVersion(int *major,
 
 // A description of the current OpenGL context, for the Renderer Info button.
 static std::string
-rendererInfo()
+rendererInfo(const std::string& extensions)
 {
     const auto info = [](GLenum name) {
                           const char* value = (const char*)glGetString(name);
@@ -1536,23 +1220,6 @@ rendererInfo()
                       };
     int major, minor;
     getGlVersion(&major, &minor);
-    std::string extensions = info(GL_EXTENSIONS);
-#ifdef SHADERTOY_CORE_CONTEXT
-    if (glGetString(GL_EXTENSIONS) == NULL) {
-        // a core-profile context only lists them one by one
-        glGetError();
-        extensions.clear();
-        GLint count = 0;
-        glGetIntegerv(GL_NUM_EXTENSIONS, &count);
-        for (GLint i = 0; i < count; ++i) {
-            const char* extension = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
-            if (extension) {
-                extensions += extension;
-                extensions += ' ';
-            }
-        }
-    }
-#endif
 
     return "OpenGL renderer information:"
            "\nGL_RENDERER = " + info(GL_RENDERER) +
@@ -1565,124 +1232,6 @@ rendererInfo()
 // This file is compiled for OpenGL and for OSMesa: these classes must not be the same ones for the linker, which would
 // keep one of the two.
 namespace {
-#ifdef USE_OPENGL
-// Saves the state of the host's OpenGL context that a render may change, sets the default pixel storage and no scissor
-// test, and restores the state at the end of the scope, also after an error.
-class HostStateSaver
-{
-public:
-    HostStateSaver()
-        : _program(0)
-        , _drawFramebuffer(0)
-        , _readFramebuffer(0)
-    {
-        glGetIntegerv(GL_CURRENT_PROGRAM, &_program);
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &_drawFramebuffer);
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &_readFramebuffer);
-        glPushAttrib(GL_ALL_ATTRIB_BITS);
-        glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
-        glDisable(GL_SCISSOR_TEST); // it would clip the render, and the copy of a WebGL 2 render on macOS
-        // (not pushed: the stacks may have only two levels)
-        glGetFloatv(GL_PROJECTION_MATRIX, _projection);
-        glGetFloatv(GL_MODELVIEW_MATRIX, _modelview);
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        const GLenum zero[] = {
-            GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS, GL_PACK_SWAP_BYTES,
-            GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SWAP_BYTES
-        };
-        for (GLenum name : zero) {
-            glPixelStorei(name, 0);
-        }
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glGetError(); // a context without one of these is not an error
-    }
-
-    ~HostStateSaver()
-    {
-        // the framebuffer first: the attributes include its draw buffer
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)_drawFramebuffer);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)_readFramebuffer);
-        glMatrixMode(GL_PROJECTION);
-        glLoadMatrixf(_projection);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadMatrixf(_modelview);
-        glPopClientAttrib();
-        glPopAttrib(); // also the matrix mode, the viewport, the active texture unit and the texture bindings
-        glUseProgram( (GLuint)_program );
-        glGetError();
-    }
-
-    HostStateSaver(const HostStateSaver&) = delete;
-    HostStateSaver& operator=(const HostStateSaver&) = delete;
-
-private:
-    GLint _program;
-    GLint _drawFramebuffer;
-    GLint _readFramebuffer;
-    GLfloat _projection[16];
-    GLfloat _modelview[16];
-};
-
-// Saves the parameters that a render sets on a texture of the host, and restores them at the end of the scope: they
-// belong to the texture, not to the attributes of HostStateSaver.
-class HostTextureSaver
-{
-public:
-    HostTextureSaver(GLenum target,
-                     GLuint index,
-                     bool haveAniso)
-        : _target(target)
-        , _index(index)
-        , _haveAniso(haveAniso)
-    {
-        glBindTexture(_target, _index);
-        for (int i = 0; i < kCount; ++i) {
-            glGetTexParameteriv(_target, names()[i], &_values[i]);
-        }
-        if (_haveAniso) {
-            glGetTexParameterfv(_target, GL_TEXTURE_MAX_ANISOTROPY_EXT, &_aniso);
-        }
-        glBindTexture(_target, 0);
-    }
-
-    ~HostTextureSaver()
-    {
-        glBindTexture(_target, _index);
-        for (int i = 0; i < kCount; ++i) {
-            glTexParameteri(_target, names()[i], _values[i]);
-        }
-        if (_haveAniso) {
-            glTexParameterf(_target, GL_TEXTURE_MAX_ANISOTROPY_EXT, _aniso);
-        }
-        glBindTexture(_target, 0);
-        glGetError();
-    }
-
-    HostTextureSaver(const HostTextureSaver&) = delete;
-    HostTextureSaver& operator=(const HostTextureSaver&) = delete;
-
-private:
-    enum { kCount = 6 };
-
-    static const GLenum* names()
-    {
-        static const GLenum n[kCount] = {
-            GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL
-        };
-
-        return n;
-    }
-
-    GLenum _target;
-    GLuint _index;
-    bool _haveAniso;
-    GLint _values[kCount] = {};
-    GLfloat _aniso = 1.f;
-};
-#endif // USE_OPENGL
-
 // The OpenGL objects of one render, deleted at the end of the scope at the latest. The context that they were made in
 // must be current then.
 class RenderObjects
@@ -1710,14 +1259,16 @@ public:
         return texture;
     }
 
-#ifdef USE_OPENGL
     GLuint newFramebuffer()
     {
-        glGenFramebuffers(1, &_framebuffer);
+        GLuint framebuffer = 0;
+        glGenFramebuffers(1, &framebuffer);
+        _framebuffers.push_back(framebuffer);
 
-        return _framebuffer;
+        return framebuffer;
     }
 
+#ifdef USE_OPENGL
 # ifdef USE_DEPTH
     GLuint newRenderbuffer()
     {
@@ -1735,12 +1286,12 @@ public:
             glDeleteTextures( (GLsizei)_textures.size(), _textures.data() );
             _textures.clear();
         }
-#ifdef USE_OPENGL
-        if (_framebuffer) {
+        if ( !_framebuffers.empty() ) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glDeleteFramebuffers(1, &_framebuffer);
-            _framebuffer = 0;
+            glDeleteFramebuffers( (GLsizei)_framebuffers.size(), _framebuffers.data() );
+            _framebuffers.clear();
         }
+#ifdef USE_OPENGL
 # ifdef USE_DEPTH
         if (_renderbuffer) {
             glBindRenderbuffer(GL_RENDERBUFFER, 0);
@@ -1756,8 +1307,8 @@ public:
 
 private:
     std::vector<GLuint> _textures;
+    std::vector<GLuint> _framebuffers;
 #ifdef USE_OPENGL
-    GLuint _framebuffer = 0;
 # ifdef USE_DEPTH
     GLuint _renderbuffer = 0;
 # endif
@@ -1769,12 +1320,6 @@ void
 ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
 {
     const double time = args.time;
-
-#if (GL_ARB_framebuffer_object || GL_EXT_framebuffer_object) && !defined(GL_GLEXT_FUNCTION_POINTERS)
-    const bool supportsMipmap = true;
-#else
-    const bool supportsMipmap = (bool)glGenerateMipmap;
-#endif
 
 #ifdef DEBUG_TIME
     struct timeval t1, t2;
@@ -1872,8 +1417,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     std::vector<OFX::PixelComponentEnum> srcComponents(NBINPUTS, OFX::ePixelComponentNone);
     std::vector<GLenum> srcTarget(NBINPUTS, GL_TEXTURE_2D);
     std::vector<GLuint> srcIndex(NBINPUTS);
-    std::vector<FilterEnum> filter(NBINPUTS, eFilterNearest);
-    std::vector<WrapEnum> wrap(NBINPUTS, eWrapRepeat);
     GLenum format = GL_NONE;
     GLenum type = GL_NONE;
 # ifdef USE_OSMESA
@@ -1897,17 +1440,6 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                 return;
             }
 #         endif
-            // filter for each texture (nearest, linear, mipmap [default])
-            // nearest = GL_NEAREST/GL_NEAREST
-            // linear = GL_LINEAR/GL_LINEAR
-            // mipmap = GL_LINEAR_MIPMAP_LINEAR/GL_LINEAR
-            // Some shaders depend on to filter, so leave it as it is
-            filter[i] = /*args.renderQualityDraft ? eFilterNearest :*/ (FilterEnum)_inputFilter[i]->getValueAtTime(time);
-
-            // wrap for each texture (repeat [default], clamp, mirror)
-            // clamp = GL_CLAMP_TO_EDGE
-            wrap[i] = (WrapEnum)_inputWrap[i]->getValueAtTime(time);
-
 # ifdef USE_OPENGL
             if (args.openGLEnabled) {
                 // (OpenGL direct rendering only)
@@ -2099,11 +1631,10 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         // host provided kNatronOfxImageEffectPropOpenGLContextData,
         // which was returned by kOfxActionOpenGLContextAttached
         contextData = (OpenGLContextData*)args.openGLContextData;
-    } else if (!_openGLContextAttached) {
-        // Sony Catalyst Edit never calls kOfxActionOpenGLContextAttached
-        DPRINT( ("ERROR: OpenGL render() called without calling contextAttached() first. Calling it now.\n") );
-        contextAttached(false);
-        _openGLContextAttached = true;
+    }
+    std::unique_lock<std::mutex> contextDataLock(_openGLContextDataMutex, std::defer_lock);
+    if (!args.openGLContextData) {
+        contextDataLock.lock(); // (released before the calls that may wait for the host's main thread, CP.22)
     }
 #endif
 #ifdef USE_OSMESA
@@ -2114,8 +1645,30 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     const bool isWebGL2 = (_shaderLanguage->getValue() == eShaderLanguageWebGL2);
     const ShaderLanguageEnum language = isWebGL2 ? eShaderLanguageWebGL2 : eShaderLanguageWebGL1;
 
-    // What the render needs from the host: read here, since its functions expect its own context, which is not the
-    // current one while a WebGL 2 shader is rendered on macOS.
+#ifdef USE_OPENGL
+    const std::string languageName = isWebGL2 ? "Shader Language WebGL 2: " : "Shader Language WebGL 1: ";
+    if (shadertoy->context && !args.openGLContextData && !shadertoy->context->isCurrent()) {
+        // the host may render in several contexts without telling which
+        deleteShaderPrograms(shadertoy);
+        shadertoy->context.reset();
+    }
+    const bool newContext = !shadertoy->context || (language != shadertoy->language);
+    if (newContext) {
+        std::string error;
+        deleteShaderPrograms(shadertoy);
+        shadertoy->context.reset(); // give back its GPU memory first
+        shadertoy->context = createOpenGLContext(language, error);
+        if (!shadertoy->context) {
+            contextDataLock = std::unique_lock<std::mutex>();
+            setPersistentMessage(OFX::Message::eMessageError, "", languageName + error);
+            OFX::throwSuiteStatusException(kOfxStatFailed);
+        }
+    }
+#else
+    const bool newContext = false; // (see OSMesaPrivate::setContext())
+#endif
+
+    // What the render needs from the host: read here, since its functions expect its own context and state
     unsigned int imageShaderID;
     unsigned int imageShaderUniformsID;
     bool updateParams;
@@ -2125,14 +1678,25 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         imageShaderUniformsID = _imageShaderUniformsID;
         updateParams = _imageShaderUpdateParams;
     }
-    const bool mustRecompile = (imageShaderID != contextData->imageShaderID) || (language != shadertoy->language) || updateParams;
+    const bool mustRecompile = newContext || (imageShaderID != contextData->imageShaderID) || (language != shadertoy->language) || updateParams;
     const bool uniformsChanged = (imageShaderUniformsID != contextData->imageShaderUniformsID);
     // (the source is read after its ID: if it changes now, the next render compiles it again)
-    std::string source;
+    ShaderSources sources;
     BBoxEnum bbox = eBBoxDefault;
     if (mustRecompile) {
-        _imageShaderSource->getValue(source);
+        getSources(sources);
         bbox = (BBoxEnum)_bbox->getValueAtTime(time);
+    }
+    // what each channel of each tab reads, its filter (nearest = GL_NEAREST/GL_NEAREST, linear = GL_LINEAR/GL_LINEAR,
+    // mipmap = GL_LINEAR_MIPMAP_LINEAR/GL_LINEAR) and its wrap mode (clamp = GL_CLAMP_TO_EDGE)
+    TabChannel channels[NBTABS][NBINPUTS];
+    for (int tab = 0; tab < NBTABS; ++tab) {
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            TabChannel& channel = channels[tab][i];
+            channel.input = (std::max)( 0, (std::min)(_channelInput[tab][i]->getValue(), NBINPUTS + NBBUFFERS - 1) );
+            channel.filter = (FilterEnum)_channelFilter[tab][i]->getValueAtTime(time);
+            channel.wrap = (WrapEnum)_channelWrap[tab][i]->getValueAtTime(time);
+        }
     }
     double fps = _dstClip->getFrameRate();
     if (fps <= 0) {
@@ -2252,61 +1816,43 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         }
     }
 
-#ifdef USE_OPENGL
-    HostStateSaver hostState;
-#endif
-    if (shadertoy->language != language) {
-        // the program may belong to another context than the one of this language, see deleteShaderProgram()
-        deleteShaderProgram(shadertoy);
-    }
-    bool aborted = false;
-#ifdef SHADERTOY_CORE_CONTEXT
-    // for WebGL 2, current until it is reset (destroyed before hostState)
-    std::optional<OFX::OGLCoreContext::Scope> coreContext;
-#endif
-    RenderObjects objects; // (destroyed before coreContext)
-#ifdef SHADERTOY_CORE_CONTEXT
-    const auto failSharedImages = [&]() {
-                                      objects.release();
-                                      coreContext.reset(); // the host's context is current when its functions are called
-                                      shadertoy->sharedImagesFailed = true;
-                                      setPersistentMessage(OFX::Message::eMessageError, "", "Shader Language WebGL 2: the images can't be shared with the OpenGL context that renders the shader (there is not enough GPU memory, or an image is too large)");
-                                      OFX::throwSuiteStatusException(kOfxStatFailed);
-                                  };
-    const auto enterCoreContext = [&]() {
-                                      coreContext.emplace(*shadertoy->coreContext);
-                                      if (!*coreContext) {
-                                          failSharedImages();
-                                      }
-                                  };
-    if (!isWebGL2) {
-        shadertoy->releaseCoreContext();
-    } else {
-        if (!shadertoy->coreContext) {
-            shadertoy->coreContext = OFX::OGLCoreContext::create();
-        }
-        if (!shadertoy->coreContext) {
-            setPersistentMessage(OFX::Message::eMessageError, "", "Shader Language WebGL 2 needs an OpenGL 3.3 context, and macOS could not create it");
-            OFX::throwSuiteStatusException(kOfxStatFailed);
-        }
-        aborted = abort(); // (not asked again before the end of the render)
-        enterCoreContext();
-    }
-    const bool isCoreContext = isWebGL2;
-#else
-    const bool isCoreContext = false;
-#endif
-    // In a context of ours, the textures of the host are not available: they are copied through shared images
-    [[maybe_unused]] const bool copyTextures = args.openGLEnabled && isCoreContext;
-    const bool offScreen = !args.openGLEnabled || isCoreContext;
-
+    bool aborted = abort();
+    const bool offScreen = !args.openGLEnabled;
+    const bool mustCompile = mustRecompile || uniformsChanged;
+    bool needsInfo;
     {
         std::lock_guard<std::mutex> lock(_rendererInfoMutex);
-        if ( _rendererInfo.empty() ) {
-            _rendererInfo = rendererInfo();
+        needsInfo = _rendererInfo.empty();
+    }
+#ifdef USE_OPENGL
+    std::optional<OFX::OGLRender> render; // the context is the one of the language, not the host's, until it is reset
+    const auto failRender = [&]() {
+                                const std::string message = languageName + "the OpenGL render failed: " + render->error();
+                                render.reset();
+                                shadertoy->renderFailed = true;
+                                contextDataLock = std::unique_lock<std::mutex>();
+                                setPersistentMessage(OFX::Message::eMessageError, "", message);
+                                OFX::throwSuiteStatusException(kOfxStatFailed);
+                            };
+    if (mustCompile || needsInfo) {
+        render.emplace(*shadertoy->context);
+        if (!*render) {
+            failRender();
+        }
+        if (newContext) {
+            contextData->maxAnisoMax = getMaxAnisotropy( shadertoy->context->extensions() );
         }
     }
-
+#endif
+    if (needsInfo) {
+#ifdef USE_OPENGL
+        const std::string info = rendererInfo( shadertoy->context->extensions() );
+#else
+        const std::string info = rendererInfo( (const char*)glGetString(GL_EXTENSIONS) );
+#endif
+        std::lock_guard<std::mutex> lock(_rendererInfoMutex);
+        _rendererInfo = info;
+    }
 
     // compile and link the shader if necessary
     bool imageShaderParamsUpdated = false;
@@ -2316,12 +1862,14 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     std::string compileError; // set on failure; "" if there is no compiler log to show
     std::string compileMessage; // the persistent message
     bool compileFailed = false;
+    bool tabUsed[NBTABS] = {}; // by Image, directly or not
+    int lastReader[NBBUFFERS] = {}; // the last tab that reads each buffer
     do {
         std::lock_guard<std::mutex> lock(_imageShaderMutex);
         contextData->imageShaderID = imageShaderID;
         contextData->imageShaderUniformsID = imageShaderUniformsID;
 
-        if (!mustRecompile && !shadertoy->program) {
+        if (!mustRecompile && !shadertoy->passes[eTabImage].program) {
             // The last compilation of this shader failed on this context, and imageShaderID
             // was already updated, so it will not be recompiled: fail instead of rendering
             // with an invalid program (which would produce garbage that may be cached).
@@ -2330,42 +1878,111 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
             break;
         }
         if (mustRecompile) {
-            if (shadertoy->program) {
-                glDeleteProgram(shadertoy->program);
-                shadertoy->program = 0;
-            }
+            deletePasses(shadertoy);
             shadertoy->language = language;
             shadertoy->error.clear();
+#ifdef USE_OSMESA
             int major, minor;
             getGlVersion(&major, &minor);
-            bool canWebGL2 = (major > 3) || ( (major == 3) && (minor >= 3) );
-#if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-            canWebGL2 = canWebGL2 && glGenVertexArrays && glBindVertexArray && glDeleteVertexArrays; // (loaded in contextAttached())
-#endif
-            if (isWebGL2 && !canWebGL2) {
+            if ( isWebGL2 && (major * 10 + minor < 33) ) {
                 compileFailed = true;
                 shadertoy->error = compileMessage = "Shader Language WebGL 2 needs OpenGL 3.3 or later, and this is OpenGL " +
                                                     unsignedToString( (unsigned int)major ) + '.' + unsignedToString( (unsigned int)minor );
                 break;
             }
-            const std::string fsSource = imageShaderSource(source, language);
-            std::string errstr;
-            const char* fragmentShader = fsSource.c_str();
-            if ( !compileProgram(shadertoy, fragmentShader, errstr) ) {
-                compileFailed = true;
-                const std::string hint = getLanguageHint(source, errstr, language);
-                compileMessage = "Failed to compile and link program";
-                if ( !hint.empty() ) {
-                    compileMessage += ": " + hint;
+#endif
+            // every tab that has a source, also one that Image does not use
+            bool hasTabs = !isBlank(sources[eTabCommon]);
+            for (int tab = 0; tab < NBBUFFERS; ++tab) {
+                hasTabs = hasTabs || !isBlank(sources[tab]);
+            }
+            for (int tab = 0; tab < NBTABS && !compileFailed; ++tab) {
+                if ( (tab != eTabImage) && isBlank(sources[tab]) ) {
+                    continue;
                 }
-                shadertoy->error = compileMessage;
-                compileError = ( hint.empty() ? std::string() : (hint + "\n\n") ) + errstr;
+                const std::string fsSource = fragmentShaderSource(sources[tab], sources[eTabCommon], language);
+                std::string errstr;
+                if ( !compileProgram(shadertoy->passes[tab], language, fsSource.c_str(), errstr) ) {
+                    compileFailed = true;
+                    std::string hint = getTabsHint(sources[tab]);
+                    if ( hint.empty() ) {
+                        hint = getLanguageHint(sources[eTabCommon] + '\n' + sources[tab], errstr, language);
+                    }
+                    compileMessage = (hasTabs ? std::string(tabName(tab)) + ": " : std::string()) + "Failed to compile and link program";
+                    if ( !hint.empty() ) {
+                        compileMessage += ": " + hint;
+                    }
+                    shadertoy->error = compileMessage;
+                    compileError = ( hint.empty() ? std::string() : (hint + "\n\n") ) + (hasTabs ? nameLogTabs(errstr, tab) : errstr);
+                }
+            }
+            if (compileFailed) {
+                deletePasses(shadertoy);
                 break;
             }
+        }
+        if (mustCompile) {
+            for (ShadertoyShader::Pass& pass : shadertoy->passes) {
+                std::fill(pass.iParamLoc, pass.iParamLoc + NBUNIFORMS, -1);
+                for (unsigned i = 0; pass.program && i < paramCount; ++i) {
+                    if ( !paramValues[i].name.empty() ) {
+                        pass.iParamLoc[i] = glGetUniformLocation( pass.program, paramValues[i].name.c_str() );
+                    }
+                }
+            }
+        }
+        // the tabs to render: Image, and the buffers that they read
+        tabUsed[eTabImage] = true;
+        for (int tab = eTabImage; tab >= 0 && !compileFailed; --tab) {
+            for (unsigned i = 0; tabUsed[tab] && i < NBINPUTS; ++i) {
+                const int buffer = channels[tab][i].input - NBINPUTS;
+                if ( (buffer < 0) || (shadertoy->passes[tab].iChannelLoc[i] < 0) || !shadertoy->passes[buffer].program ) {
+                    continue;
+                }
+                if (buffer >= tab) {
+                    compileFailed = true;
+                    compileMessage = std::string(tabName(tab)) + " reads " + tabName(buffer) + " in iChannel" + (char)('0' + i) +
+                                     ", which is its image of the previous frame: this is not supported yet";
+                    break;
+                }
+                tabUsed[buffer] = true;
+                lastReader[buffer] = (std::max)(lastReader[buffer], tab);
+            }
+        }
+        if (compileFailed) {
+            break;
+        }
+        if (mustRecompile) {
             // (if the source was compiled again meanwhile, the next render does this)
             const bool isLatest = (imageShaderID == _imageShaderID);
             if (updateParams && isLatest && _imageShaderUpdateParams) { // (updateExtra() may have reset it meanwhile)
-                listShaderParams(shadertoy->program, fragmentShader, isWebGL2, bbox, _imageShaderParams);
+                ImageShaderParams params;
+                params.bbox = bbox; // (the source may override it)
+                getBboxInfo( (sources[eTabImage] + '\n' + sources[eTabCommon]).c_str(), params.bbox );
+                for (int tab = 0; tab < NBTABS; ++tab) {
+                    if (tabUsed[tab]) {
+                        listShaderParams(shadertoy->passes[tab].program, (sources[eTabCommon] + '\n' + sources[tab]).c_str(), isWebGL2, params);
+                    }
+                }
+                // the inputs of the node: their labels are those of Image, else of the first buffer that gives one
+                for (int n = 0; n < NBTABS; ++n) {
+                    const int tab = (n == 0) ? (int)eTabImage : n - 1;
+                    for (unsigned i = 0; tabUsed[tab] && i < NBINPUTS; ++i) {
+                        if (shadertoy->passes[tab].iChannelLoc[i] < 0) {
+                            continue;
+                        }
+                        const TabChannel channel = getTabChannel(sources, tab, i);
+                        const int input = channels[tab][i].input;
+                        if (input < NBINPUTS) {
+                            params.inputEnabled[input] = true;
+                            if ( params.inputLabel[input].empty() ) {
+                                params.inputLabel[input] = channel.label;
+                                params.inputHint[input] = channel.hint;
+                            }
+                        }
+                    }
+                }
+                _imageShaderParams = params;
                 imageShaderParamsUpdated = true;
             }
 
@@ -2377,18 +1994,13 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
                 _imageShaderCompiled = true; // (else leave it: another render may have compiled the latest source)
             }
         }
-        if (mustRecompile || uniformsChanged) {
-            std::fill(shadertoy->iParamLoc, shadertoy->iParamLoc + NBUNIFORMS, -1);
-            for (unsigned i = 0; i < paramCount; ++i) {
-                if ( !paramValues[i].name.empty() ) {
-                    shadertoy->iParamLoc[i] = glGetUniformLocation( shadertoy->program, paramValues[i].name.c_str() );
-                }
-            }
-        }
     } while (false);
+#ifdef USE_OPENGL
+    render.reset(); // the host's functions are called, and the inputs of the render below depend on the program
+#endif
     if (compileFailed) {
-#ifdef SHADERTOY_CORE_CONTEXT
-        coreContext.reset(); // the host's context is current when its functions are called
+#ifdef USE_OPENGL
+        contextDataLock = std::unique_lock<std::mutex>();
 #endif
         setPersistentMessage(OFX::Message::eMessageError, "", compileMessage);
         if ( !compileError.empty() ) {
@@ -2396,37 +2008,40 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         }
         OFX::throwSuiteStatusException(kOfxStatFailed);
     }
-    glCheckError();
+
+    // the inputs of the node that the shader reads
+    bool srcUsed[NBINPUTS] = {};
+    [[maybe_unused]] bool srcMipmap[NBINPUTS] = {};
+    for (int tab = 0; tab < NBTABS; ++tab) {
+        for (unsigned i = 0; tabUsed[tab] && i < NBINPUTS; ++i) {
+            const int input = channels[tab][i].input;
+            if ( (shadertoy->passes[tab].iChannelLoc[i] >= 0) && (input < NBINPUTS) && src[input].get() ) {
+                srcUsed[input] = true;
+                srcMipmap[input] = srcMipmap[input] || (channels[tab][i].filter == eFilterMipmap) || (channels[tab][i].filter == eFilterAnisotropic);
+            }
+        }
+    }
 
 #ifdef USE_OPENGL
-    GLuint dstFrameBuffer = 0;
-    GLuint dstTarget = GL_TEXTURE_2D;
-    GLuint dstIndex = 0;
-#endif
-#ifdef SHADERTOY_CORE_CONTEXT
-    GLint hostViewport[4] = {0, 0, w, h};
-    if (copyTextures) {
-        coreContext.reset(); // the host's context is current for these copies
-        glGetIntegerv(GL_VIEWPORT, hostViewport);
-        for (unsigned i = 0; i < NBINPUTS; ++i) {
-            if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
-                // half floats hold 8-bit values exactly
-                const OFX::OGLSharedImage::FormatEnum sharedFormat = (type == GL_UNSIGNED_BYTE) ? OFX::OGLSharedImage::eFormatHalf : OFX::OGLSharedImage::eFormatFloat;
-                if (!shadertoy->srcShared[i]) {
-                    shadertoy->srcShared[i].emplace();
-                }
-                if ( !shadertoy->srcShared[i]->copyFromHost(sharedFormat, srcTarget[i], srcIndex[i]) ) {
-                    failSharedImages();
-                }
-            } else {
-                shadertoy->srcShared[i].reset();
-            }
-            srcTarget[i] = GL_TEXTURE_2D;
-            srcIndex[i] = 0;
+    std::vector<OFX::OGLInput> inputs(NBINPUTS);
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        if (srcUsed[i]) {
+            inputs[i].target = srcTarget[i];
+            inputs[i].index = srcIndex[i];
+            inputs[i].isAlpha = (format == GL_ALPHA);
+            inputs[i].mipmap = srcMipmap[i];
         }
-        enterCoreContext();
+    }
+    if (offScreen) {
+        render.emplace(*shadertoy->context);
+    } else {
+        render.emplace(*shadertoy->context, w, h, inputs);
+    }
+    if (!*render) {
+        failRender();
     }
 #endif
+    RenderObjects objects; // (destroyed before render)
     if (offScreen) {
         // (OpenGL off-screen rendering or OSMesa)
         // load the source image into a texture
@@ -2437,32 +2052,16 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         // create a framebuffer to render to (OpenGL off-screen rendering only)
         // see https://www.khronos.org/opengl/wiki/Framebuffer_Object_Extension_Examples
         OfxRectI dstBounds = dst->getBounds();
-#     ifdef SHADERTOY_CORE_CONTEXT
-        if (copyTextures) {
-            dstTarget = GL_TEXTURE_RECTANGLE_ARB;
-            if (!shadertoy->dstShared) {
-                shadertoy->dstShared.emplace();
-            }
-            if ( shadertoy->dstShared->setSize(OFX::OGLSharedImage::eFormatFloat, w, h) ) {
-                dstIndex = objects.add( shadertoy->dstShared->createTexture() );
-            }
-            if (dstIndex == 0) {
-                failSharedImages();
-            }
-        } else
-#     endif
-        {
-            dstIndex = objects.newTexture();
-            assert(dstIndex > 0);
-            glBindTexture(dstTarget, dstIndex);
-            glTexImage2D(dstTarget, 0, textureInternalFormat(GL_RGBA, type), dstBounds.x2 - dstBounds.x1,
-                         dstBounds.y2 - dstBounds.y1, 0, GL_RGBA, type, NULL);
-        }
+        const GLuint dstIndex = objects.newTexture();
+        assert(dstIndex > 0);
+        glBindTexture(GL_TEXTURE_2D, dstIndex);
+        glTexImage2D(GL_TEXTURE_2D, 0, textureInternalFormat(GL_RGBA, type), dstBounds.x2 - dstBounds.x1,
+                     dstBounds.y2 - dstBounds.y1, 0, GL_RGBA, type, NULL);
         //-------------------------
-        dstFrameBuffer = objects.newFramebuffer();
+        const GLuint dstFrameBuffer = objects.newFramebuffer();
         glBindFramebuffer(GL_FRAMEBUFFER, dstFrameBuffer);
         //Attach 2D texture to this FBO
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, dstTarget, dstIndex, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dstIndex, 0);
         //-------------------------
         // Optional: also create a depth texture and attach it to GL_DEPTH_ATTACHMENT here
 #     ifdef USE_DEPTH
@@ -2488,371 +2087,404 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
         //and now you can render to GL_TEXTURE_2D
         GLenum buf = GL_COLOR_ATTACHMENT0;
         glDrawBuffers(1, &buf);
+        render->setOutput(dstFrameBuffer, w, h);
 
         glCheckError();
 #endif
 
         // Non-power-of-two textures are supported if the GL version is 2.0 or greater, or if the implementation exports the GL_ARB_texture_non_power_of_two extension. (Mesa does, of course)
         for (unsigned i = 0; i < NBINPUTS; ++i) {
-            if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
+            if (srcUsed[i]) {
                 srcIndex[i] = objects.newTexture();
                 glBindTexture(srcTarget[i], srcIndex[i]);
-                // legacy mipmap generation was replaced by glGenerateMipmap from GL_ARB_framebuffer_object (see below)
-                if ( ( (filter[i] == eFilterMipmap) || (filter[i] == eFilterAnisotropic) ) && !supportsMipmap ) {
-                    DPRINT( ("Shadertoy: legacy mipmap generation!\n") );
-                    // this must be done before glTexImage2D
-                    glHint(GL_GENERATE_MIPMAP_HINT, GL_NICEST);
-                    // requires extension GL_SGIS_generate_mipmap or OpenGL 1.4.
-                    glTexParameteri(srcTarget[i], GL_GENERATE_MIPMAP, GL_TRUE); // Allocate the mipmaps
-                }
-#ifdef SHADERTOY_CORE_CONTEXT
-                if (copyTextures) {
-                    if ( !shadertoy->srcShared[i]->copyToTexture( srcTarget[i], textureInternalFormat(GL_RGBA, type) ) ) {
-                        failSharedImages();
-                    }
-                } else if (isCoreContext && format == GL_ALPHA) {
+                if (isWebGL2 && format == GL_ALPHA) {
                     // no alpha-only textures in a core-profile context: a red one, read as an alpha-only one
                     const GLint swizzle[] = {GL_ZERO, GL_ZERO, GL_ZERO, GL_RED};
                     glTexParameteriv(srcTarget[i], GL_TEXTURE_SWIZZLE_RGBA, swizzle);
                     loadTexture(srcTarget[i], (type == GL_FLOAT) ? GL_R32F : (type == GL_UNSIGNED_SHORT) ? GL_R16 : GL_R8, GL_RED, type, *srcImage[i]);
-                } else
-#endif
-                loadTexture(srcTarget[i], textureInternalFormat(format, type), format, type, *srcImage[i]);
+                } else {
+                    loadTexture(srcTarget[i], textureInternalFormat(format, type), format, type, *srcImage[i]);
+                }
                 glBindTexture(srcTarget[i], 0);
             }
         }
         glCheckError();
     }
 
-    bool haveAniso = contextData->haveAniso;
-    float maxAnisoMax = contextData->maxAnisoMax;
-
-#ifdef USE_OPENGL
-    // the textures of the host (destroyed before hostState). All are saved before one is changed: two channels may have
-    // the same texture
-    std::optional<HostTextureSaver> hostTextures[NBINPUTS];
-    if (!offScreen) {
-        for (unsigned i = 0; i < NBINPUTS; ++i) {
-            if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
-                hostTextures[i].emplace(srcTarget[i], srcIndex[i], haveAniso);
-            }
-        }
-    }
-#endif
-
-#ifdef USE_OPENGL
-    if (offScreen) {
-        // (OpenGL off-screen rendering only)
-        glBindFramebuffer(GL_FRAMEBUFFER, dstFrameBuffer);
-        glViewport(0, 0, w, h);
-    }
-#endif
+    const float maxAniso = contextData->maxAnisoMax; // 0 if there is none
 
     //--------------------------------------------
     // START of the actual OpenGL rendering code
 
-    if (!isWebGL2) {
-        // setup the projection
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
-        glOrtho(0, w, 0, h, -1, 1);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
-    }
-    glClear(GL_DEPTH_BUFFER_BIT); // does not hurt, even if there is no Z-buffer (Sony Catalyst)
-    glCheckError();
-
-    glUseProgram(shadertoy->program);
-    glCheckError();
-
-    // Uniform locations may be -1 if the Uniform was optimised out by the compîler.
-    // see https://www.opengl.org/wiki/GLSL_:_common_mistakes#glGetUniformLocation_and_glGetActiveUniform
-    if (shadertoy->iResolutionLoc >= 0) {
-        double width = dstBoundsFull.x2 - dstBoundsFull.x1;
-        double height = dstBoundsFull.y2 - dstBoundsFull.y1;
-        // last coord is 1.
-        // see https://github.com/beautypi/shadertoy-iOS-v2/blob/a852d8fd536e0606377a810635c5b654abbee623/shadertoy/ShaderPassRenderer.m#L329
-        glUniform3f (shadertoy->iResolutionLoc, (GLfloat)width, (GLfloat)height, (GLfloat)1.f);
-    }
-    if (shadertoy->iTimeLoc >= 0) {
-        glUniform1f (shadertoy->iTimeLoc, t);
-    }
-    if (shadertoy->iTimeDeltaLoc >= 0) {
-        glUniform1f (shadertoy->iTimeDeltaLoc, (GLfloat)(1. / fps)); // is that it?
-    }
-    if (shadertoy->iFrameRateLoc >= 0) {
-        glUniform1f (shadertoy->iFrameRateLoc, (GLfloat)fps);
-    }
-    if (shadertoy->iFrameLoc >= 0) {
-        // iFrame is an int: glUniform1f() is an error (GL_INVALID_OPERATION), which left it at 0
-        glUniform1i (shadertoy->iFrameLoc, (GLint)std::floor(time));
-    }
-    if (shadertoy->iChannelTimeLoc >= 0) {
-        GLfloat tv[NBINPUTS];
-        std::fill(tv, tv + NBINPUTS, t);
-        glUniform1fv(shadertoy->iChannelTimeLoc, NBINPUTS, tv);
-    }
-    if (shadertoy->iChannelResolutionLoc >= 0) {
-        GLfloat rv[3 * NBINPUTS];
-        for (unsigned i = 0; i < NBINPUTS; ++i) {
-            if ( src[i].get() ) {
-                OfxRectI srcBounds = src[i]->getBounds();
-                rv[i * 3] = srcBounds.x2 - srcBounds.x1;
-                rv[i * 3 + 1] = srcBounds.y2 - srcBounds.y1;
-            } else {
-                rv[i * 3] = rv[i * 3 + 1] = 0;
-            }
-            // last coord is 1.
-            // see https://github.com/beautypi/shadertoy-iOS-v2/blob/a852d8fd536e0606377a810635c5b654abbee623/shadertoy/ShaderPassRenderer.m#L329
-            rv[i * 3 + 2] = 1;
-        }
-        glUniform3fv(shadertoy->iChannelResolutionLoc, NBINPUTS, rv);
-    }
-    if (shadertoy->iMouseLoc >= 0) {
-        glUniform4fv(shadertoy->iMouseLoc, 1, mouse);
-    }
-    for (unsigned i = 0; i < paramCount; ++i) {
-        const GLint location = shadertoy->iParamLoc[i];
-        if (location >= 0) {
-            const ParamValue& p = paramValues[i];
-            switch (p.type) {
-            case eUniformTypeNone:
-                break;
-            case eUniformTypeBool:
-            case eUniformTypeInt:
-                glUniform1i(location, p.i);
-                break;
-            case eUniformTypeFloat:
-                glUniform1f(location, (GLfloat)p.f[0]);
-                break;
-            case eUniformTypeVec2:
-                glUniform2f(location, (GLfloat)p.f[0], (GLfloat)p.f[1]);
-                break;
-            case eUniformTypeVec3:
-                glUniform3f(location, (GLfloat)p.f[0], (GLfloat)p.f[1], (GLfloat)p.f[2]);
-                break;
-            case eUniformTypeVec4:
-                glUniform4f(location, (GLfloat)p.f[0], (GLfloat)p.f[1], (GLfloat)p.f[2], (GLfloat)p.f[3]);
-                break;
-            }
-        }
-    }
-    glCheckError();
-    for (unsigned i = 0; i < NBINPUTS; ++i) {
-        glActiveTexture(GL_TEXTURE0 + i);
-        if (shadertoy->iChannelLoc[i] >= 0) {
-            // also without an image: the channel then reads black (no texture is bound to its unit), not iChannel0
-            glUniform1i(shadertoy->iChannelLoc[i], (GLint)i);
-        }
-        if ( src[i].get() && (shadertoy->iChannelLoc[i] >= 0) ) {
-            glBindTexture(srcTarget[i], srcIndex[i]);
-            if (!isWebGL2) {
-                glEnable(srcTarget[i]); // (only for the fixed-function pipeline)
-            }
-
-            if (srcTarget[i] == GL_TEXTURE_2D) {
-                // every mipmap level (a host may allow only the first one in its textures)
-                glTexParameteri(srcTarget[i], GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(srcTarget[i], GL_TEXTURE_MAX_LEVEL, 1000);
-            }
-            // GL_ARB_framebuffer_object
-            // https://www.opengl.org/wiki/Common_Mistakes#Automatic_mipmap_generation
-            if ( ( (filter[i] == eFilterMipmap) || (filter[i] == eFilterAnisotropic) ) && supportsMipmap ) {
-                if (!isCoreContext) {
-                    glHint(GL_GENERATE_MIPMAP_HINT, GL_NICEST);
-                }
-#if GL_ARB_framebuffer_object || defined(GL_GLEXT_FUNCTION_POINTERS)
-                glGenerateMipmap(GL_TEXTURE_2D);  //Generate mipmaps now!!!
-#else
-                glGenerateMipmapEXT(GL_TEXTURE_2D);  //Generate mipmaps now!!!
-#endif
-                glCheckError();
-            }
-            GLint min_filter = GL_NEAREST;
-            GLint mag_filter = GL_NEAREST;
-            switch (filter[i]) {
-            case eFilterNearest:
-                min_filter = GL_NEAREST;
-                mag_filter = GL_NEAREST;
-                break;
-            case eFilterLinear:
-                min_filter = GL_LINEAR;
-                mag_filter = GL_LINEAR;
-                break;
-            case eFilterMipmap:
-                min_filter = GL_LINEAR_MIPMAP_LINEAR;
-                mag_filter = GL_LINEAR;
-                break;
-            case eFilterAnisotropic:
-                min_filter = GL_LINEAR_MIPMAP_LINEAR;
-                mag_filter = GL_LINEAR;
-                break;
-            }
-            if (haveAniso) {
-                glTexParameterf(srcTarget[i], GL_TEXTURE_MAX_ANISOTROPY_EXT, (filter[i] == eFilterAnisotropic) ? maxAnisoMax : 1.f);
-            }
-            glTexParameteri(srcTarget[i], GL_TEXTURE_MIN_FILTER, min_filter);
-            glTexParameteri(srcTarget[i], GL_TEXTURE_MAG_FILTER, mag_filter);
-
-            GLint wrapst = (wrap[i] == eWrapClamp) ? GL_CLAMP_TO_EDGE : ( (wrap[i] == eWrapMirror) ? GL_MIRRORED_REPEAT : GL_REPEAT );
-            glTexParameteri(srcTarget[i], GL_TEXTURE_WRAP_S, wrapst);
-            glTexParameteri(srcTarget[i], GL_TEXTURE_WRAP_T, wrapst);
-
-            // The texture parameters vflip and srgb [default = false] should be handled by the reader
-        } else {
-            glBindTexture(srcTarget[i], 0);
-        }
-    }
-    glCheckError();
-    if (shadertoy->iDateLoc >= 0) {
-        glUniform4fv(shadertoy->iDateLoc, 1, date);
-    }
-    if (shadertoy->iSampleRateLoc >= 0) {
-        glUniform1f(shadertoy->iSampleRateLoc, 44100);
-    }
-    if (shadertoy->ifFragCoordOffsetUniformLoc >= 0) {
-        glUniform2f(shadertoy->ifFragCoordOffsetUniformLoc, renderWindow.x1 - dstBoundsFull.x1, renderWindow.y1 - dstBoundsFull.y1);
-        //DPRINT(("offset=%d,%d\n",(int)(renderWindow.x1 - dstBoundsFull.x1), (int)(renderWindow.y1 - dstBoundsFull.y1)));
-    }
-    if (shadertoy->iRenderScaleLoc >= 0) {
-        glUniform2f(shadertoy->iRenderScaleLoc, (GLfloat)rs.x, (GLfloat)rs.y);
-    }
-    if (shadertoy->iChannelOffsetLoc >= 0) {
-        GLfloat rv[2 * NBINPUTS];
-        if ( src[0].get() ) {
-            OfxRectI srcBounds = src[0]->getBounds();
-            rv[0] = (GLfloat)srcBounds.x1;
-            rv[1] = (GLfloat)srcBounds.y1;
-        } else {
-            rv[0] = 0;
-            rv[1] = 0;
-        }
-        for (unsigned i = 1; i < NBINPUTS; ++i) {
-            if ( src[i].get() ) {
-                OfxRectI srcBounds = src[i]->getBounds();
-                rv[i * 2] = srcBounds.x1 - rv[0];
-                rv[i * 2 + 1] = srcBounds.y1 - rv[1];
-            } else {
-                rv[i * 2] = rv[i * 2 + 1] = 0;
-            }
-        }
-        glUniform2fv(shadertoy->iChannelOffsetLoc, NBINPUTS, rv);
-    }
-    glCheckError();
-
-#ifdef USE_OSMESA
-    glPushAttrib(GL_ALL_ATTRIB_BITS); // (with OpenGL, see hostState)
-#endif
-    glDisable(GL_BLEND);
-# ifdef USE_DEPTH
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-# else
-    glDisable(GL_DEPTH_TEST);
-#endif
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glCheckError();
-
-    // Are your images pretty large? Maybe one approach would to render the scene in tiled chunks.
-    // For example, divide the window into an NxM grid of tiles, then render the scene into each tile with glScissor.
-    // After rendering each tile, check if there's user input and abort drawing the grid if needed.
-    // Ideally the tile size should be a multiple of llvmpipe's tile size which is 64x64.
-    // llvmpipe employs multiple threads to process tiles in parallel so your tiles should probably
-    // be 128x128 for 4 cores, 256x128 for 8 cores, etc.
-    int tile_w;
-    int tile_h;
-#ifdef USE_OSMESA
-    glEnable(GL_SCISSOR_TEST); // for Mesa tiled rendering only
+    // What the channels of the tabs can read: the inputs of the node, then the buffers, by the number of TabChannel::input
+    struct InputImage
     {
-        // at least 1: a host may report 0 CPUs, and log(0) = -inf would be converted to int
-        unsigned int nCPUs = (std::max)(1u, OFX::MultiThread::getNumCPUs());
-        // - take the square root of nCPUs
-        // - compute the next closest power of two -> this gives the number of tiles for the x dimension
-        int pow2_x = (int)std::ceil(std::log( std::sqrt(nCPUs) ) / OFXS_LN2);
-        tile_w = 64 * (1 << pow2_x);
-        // - compute the next power of two for the other side
-        int pow2_y = (int)std::ceil(std::log( nCPUs / (double)(1 << pow2_x) ) / OFXS_LN2);
-        tile_h = 64 * (1 << pow2_y);
-        //DPRINT( ("Shadertoy: tile size: %d %d for %d CPUs\n", tile_w, tile_h, nCPUs) );
+        bool exists = false; // else it is black
+        GLenum target = GL_TEXTURE_2D;
+        GLuint texture = 0;
+        OfxRectI bounds = {0, 0, 0, 0};
+        bool hasMipmap = false; // made by this render
+    };
+    InputImage images[NBINPUTS + NBBUFFERS];
+    for (unsigned i = 0; i < NBINPUTS; ++i) {
+        InputImage& image = images[i];
+        image.target = srcTarget[i];
+        image.texture = srcIndex[i];
+        image.exists = (src[i].get() != NULL);
+        if (image.exists) {
+            image.bounds = src[i]->getBounds();
+        }
     }
-#else
-    tile_w = w;
-    tile_h = h;
-#endif
-
-
-    // WebGL 2: the vertices have no data, in a vertex array of our own (a host may have left arrays enabled in its own)
-    GLuint vertexArray = 0;
-    GLint previousVertexArray = 0;
-    if (isWebGL2) {
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVertexArray);
-        glGenVertexArrays(1, &vertexArray);
-        glBindVertexArray(vertexArray);
+    for (int tab = 0; tab < NBBUFFERS; ++tab) {
+        if (shadertoy->passes[tab].program) {
+            // a tab may use the size of a buffer that it doesn't read, and that is then not rendered
+            images[NBINPUTS + tab].exists = true;
+            images[NBINPUTS + tab].bounds = dstBoundsFull;
+        }
     }
+    const int fullWidth = dstBoundsFull.x2 - dstBoundsFull.x1;
+    const int fullHeight = dstBoundsFull.y2 - dstBoundsFull.y1;
+
+    // the textures of the buffers that the next tabs don't read, for the next buffers: four 4K ones take a gigabyte (a
+    // driver may keep the memory of a deleted texture until much later)
+    std::vector<GLuint> freeTextures;
+    GLuint bufferFramebuffer = 0;
+    if ( std::any_of(tabUsed, tabUsed + NBBUFFERS, [](bool used) { return used; }) ) {
+        bufferFramebuffer = objects.newFramebuffer();
+    }
+
     const auto hostAborts = [&]() {
-#ifdef SHADERTOY_CORE_CONTEXT
-                                if (coreContext) {
-                                    return false; // (the host's context is not current)
-                                }
-#endif
+#ifdef USE_OPENGL
+                                return false; // (the host is not called during a render)
+#else
 
                                 return abort();
+#endif
                             };
-    aborted = aborted || hostAborts();
-    for (int y1 = 0; y1 < h && !aborted; y1 += tile_h) {
-        for (int x1 = 0; x1 < w && !aborted; x1 += tile_w) {
-#ifdef DEBUG_TIME
-            struct timeval t1, t2;
-            gettimeofday(&t1, NULL);
-#endif
-            glScissor(x1, y1, tile_w, tile_h);
-            if (isWebGL2) {
-                glDrawArrays(GL_TRIANGLES, 0, 3);
+    for (int tab = 0; tab < NBTABS && !aborted; ++tab) {
+        if (!tabUsed[tab]) {
+            continue;
+        }
+        const ShadertoyShader::Pass& pass = shadertoy->passes[tab];
+        const bool isBuffer = (tab != eTabImage);
+        // the size of what is drawn: a buffer is rendered whole, since the next tabs may read any pixel
+        const int width = isBuffer ? fullWidth : w;
+        const int height = isBuffer ? fullHeight : h;
+        if (isBuffer) {
+            InputImage& image = images[NBINPUTS + tab];
+            if ( freeTextures.empty() ) {
+                image.texture = objects.newTexture();
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(image.target, image.texture);
+                glTexImage2D(image.target, 0, GL_RGBA32F_ARB, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+                glBindTexture(image.target, 0);
             } else {
-                glBegin(GL_QUADS);
-                glVertex2f(0, 0);
-                glVertex2f(0, h);
-                glVertex2f(w, h);
-                glVertex2f(w, 0);
-                glEnd();
+                image.texture = freeTextures.back();
+                freeTextures.pop_back();
             }
-            aborted = hostAborts();
+            glBindFramebuffer(GL_FRAMEBUFFER, bufferFramebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, image.target, image.texture, 0);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                objects.release();
+#ifdef USE_OPENGL
+                render.reset(); // the host's context and state are needed to call its functions
+                contextDataLock = std::unique_lock<std::mutex>();
+#endif
+                setPersistentMessage(OFX::Message::eMessageError, "", std::string(tabName(tab)) + ": an image of " +
+                                     unsignedToString( (unsigned int)width ) + 'x' + unsignedToString( (unsigned int)height ) +
+                                     " can't be rendered (it is too large, or there is not enough memory)");
+                OFX::throwSuiteStatusException(kOfxStatFailed);
+            }
+            glViewport(0, 0, width, height);
+        } else if (bufferFramebuffer) {
+#ifdef USE_OPENGL
+            render->bindOutput();
+#else
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, w, h);
+#endif
+        }
+
+        if (!isWebGL2) {
+            // setup the projection
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            glOrtho(0, width, 0, height, -1, 1);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+        }
+        glClear(GL_DEPTH_BUFFER_BIT); // does not hurt, even if there is no Z-buffer (Sony Catalyst)
+#ifdef USE_OPENGL
+        const bool mustClear = isBuffer; // (OGLRender clears the output)
+#else
+        const bool mustClear = true;
+#endif
+        if (mustClear) {
+            // for the pixels that the shader discards: the image has any value, or that of another buffer
+            glClearColor(0.f, 0.f, 0.f, 0.f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glCheckError();
+
+        glUseProgram(pass.program);
+        glCheckError();
+
+        // Uniform locations may be -1 if the Uniform was optimised out by the compîler.
+        // see https://www.opengl.org/wiki/GLSL_:_common_mistakes#glGetUniformLocation_and_glGetActiveUniform
+        if (pass.iResolutionLoc >= 0) {
+            // last coord is 1.
+            // see https://github.com/beautypi/shadertoy-iOS-v2/blob/a852d8fd536e0606377a810635c5b654abbee623/shadertoy/ShaderPassRenderer.m#L329
+            glUniform3f (pass.iResolutionLoc, (GLfloat)fullWidth, (GLfloat)fullHeight, (GLfloat)1.f);
+        }
+        if (pass.iTimeLoc >= 0) {
+            glUniform1f (pass.iTimeLoc, t);
+        }
+        if (pass.iTimeDeltaLoc >= 0) {
+            glUniform1f (pass.iTimeDeltaLoc, (GLfloat)(1. / fps)); // is that it?
+        }
+        if (pass.iFrameRateLoc >= 0) {
+            glUniform1f (pass.iFrameRateLoc, (GLfloat)fps);
+        }
+        if (pass.iFrameLoc >= 0) {
+            // iFrame is an int: glUniform1f() is an error (GL_INVALID_OPERATION), which left it at 0
+            glUniform1i (pass.iFrameLoc, (GLint)std::floor(time));
+        }
+        if (pass.iChannelTimeLoc >= 0) {
+            GLfloat tv[NBINPUTS];
+            std::fill(tv, tv + NBINPUTS, t);
+            glUniform1fv(pass.iChannelTimeLoc, NBINPUTS, tv);
+        }
+        if (pass.iChannelResolutionLoc >= 0) {
+            GLfloat rv[3 * NBINPUTS];
+            for (unsigned i = 0; i < NBINPUTS; ++i) {
+                const OfxRectI& bounds = images[channels[tab][i].input].bounds; // (empty without an image)
+                rv[i * 3] = (GLfloat)(bounds.x2 - bounds.x1);
+                rv[i * 3 + 1] = (GLfloat)(bounds.y2 - bounds.y1);
+                // last coord is 1.
+                // see https://github.com/beautypi/shadertoy-iOS-v2/blob/a852d8fd536e0606377a810635c5b654abbee623/shadertoy/ShaderPassRenderer.m#L329
+                rv[i * 3 + 2] = 1;
+            }
+            glUniform3fv(pass.iChannelResolutionLoc, NBINPUTS, rv);
+        }
+        if (pass.iMouseLoc >= 0) {
+            glUniform4fv(pass.iMouseLoc, 1, mouse);
+        }
+        for (unsigned i = 0; i < paramCount; ++i) {
+            const GLint location = pass.iParamLoc[i];
+            if (location >= 0) {
+                const ParamValue& p = paramValues[i];
+                switch (p.type) {
+                case eUniformTypeNone:
+                    break;
+                case eUniformTypeBool:
+                case eUniformTypeInt:
+                    glUniform1i(location, p.i);
+                    break;
+                case eUniformTypeFloat:
+                    glUniform1f(location, (GLfloat)p.f[0]);
+                    break;
+                case eUniformTypeVec2:
+                    glUniform2f(location, (GLfloat)p.f[0], (GLfloat)p.f[1]);
+                    break;
+                case eUniformTypeVec3:
+                    glUniform3f(location, (GLfloat)p.f[0], (GLfloat)p.f[1], (GLfloat)p.f[2]);
+                    break;
+                case eUniformTypeVec4:
+                    glUniform4f(location, (GLfloat)p.f[0], (GLfloat)p.f[1], (GLfloat)p.f[2], (GLfloat)p.f[3]);
+                    break;
+                }
+            }
+        }
+        glCheckError();
+        for (unsigned i = 0; i < NBINPUTS; ++i) {
+            InputImage& image = images[channels[tab][i].input];
+            const FilterEnum filter = channels[tab][i].filter;
+            const WrapEnum wrap = channels[tab][i].wrap;
+            const bool hasMipmap = (filter == eFilterMipmap) || (filter == eFilterAnisotropic);
+            if (pass.iChannelLoc[i] < 0) {
+                continue;
+            }
+            glActiveTexture(GL_TEXTURE0 + i);
+            glUniform1i(pass.iChannelLoc[i], (GLint)i);
+            // without an image, texture 0 is bound: the channel then reads black, not iChannel0
+            GLenum target = image.exists ? image.target : 0;
+#ifdef USE_OPENGL
+            if ( !offScreen && (channels[tab][i].input < NBINPUTS) ) {
+                target = render->bindInput( (unsigned)channels[tab][i].input ); // with its mipmaps
+            } else
+#endif
+            {
+                glBindTexture(target ? target : GL_TEXTURE_2D, target ? image.texture : 0);
+                if (target && hasMipmap && !image.hasMipmap) {
+                    image.hasMipmap = true;
+                    glGenerateMipmap(target);
+                }
+            }
+            if (target) {
+                GLint min_filter = GL_NEAREST;
+                GLint mag_filter = GL_NEAREST;
+                switch (filter) {
+                case eFilterNearest:
+                    min_filter = GL_NEAREST;
+                    mag_filter = GL_NEAREST;
+                    break;
+                case eFilterLinear:
+                    min_filter = GL_LINEAR;
+                    mag_filter = GL_LINEAR;
+                    break;
+                case eFilterMipmap:
+                    min_filter = GL_LINEAR_MIPMAP_LINEAR;
+                    mag_filter = GL_LINEAR;
+                    break;
+                case eFilterAnisotropic:
+                    min_filter = GL_LINEAR_MIPMAP_LINEAR;
+                    mag_filter = GL_LINEAR;
+                    break;
+                }
+                if (maxAniso > 0.f) {
+                    glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, (filter == eFilterAnisotropic) ? maxAniso : 1.f);
+                }
+                glTexParameteri(target, GL_TEXTURE_MIN_FILTER, min_filter);
+                glTexParameteri(target, GL_TEXTURE_MAG_FILTER, mag_filter);
+
+                GLint wrapst = (wrap == eWrapClamp) ? GL_CLAMP_TO_EDGE : ( (wrap == eWrapMirror) ? GL_MIRRORED_REPEAT : GL_REPEAT );
+                glTexParameteri(target, GL_TEXTURE_WRAP_S, wrapst);
+                glTexParameteri(target, GL_TEXTURE_WRAP_T, wrapst);
+
+                // The texture parameters vflip and srgb [default = false] should be handled by the reader
+            }
+        }
+        glCheckError();
+        if (pass.iDateLoc >= 0) {
+            glUniform4fv(pass.iDateLoc, 1, date);
+        }
+        if (pass.iSampleRateLoc >= 0) {
+            glUniform1f(pass.iSampleRateLoc, 44100);
+        }
+        if (pass.ifFragCoordOffsetUniformLoc >= 0) {
+            // a buffer is rendered whole
+            // (gl_FragCoord starts at the corner of the viewport, which a host may have put anywhere)
+            GLint viewport[4] = {0, 0, 0, 0};
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            glUniform2f(pass.ifFragCoordOffsetUniformLoc, (GLfloat)( (isBuffer ? 0 : renderWindow.x1 - dstBoundsFull.x1) - viewport[0] ), (GLfloat)( (isBuffer ? 0 : renderWindow.y1 - dstBoundsFull.y1) - viewport[1] ));
+            //DPRINT(("offset=%d,%d\n",(int)(renderWindow.x1 - dstBoundsFull.x1), (int)(renderWindow.y1 - dstBoundsFull.y1)));
+        }
+        if (pass.iRenderScaleLoc >= 0) {
+            glUniform2f(pass.iRenderScaleLoc, (GLfloat)rs.x, (GLfloat)rs.y);
+        }
+        if (pass.iChannelOffsetLoc >= 0) {
+            GLfloat rv[2 * NBINPUTS];
+            rv[0] = (GLfloat)images[channels[tab][0].input].bounds.x1; // (0 without an image)
+            rv[1] = (GLfloat)images[channels[tab][0].input].bounds.y1;
+            for (unsigned i = 1; i < NBINPUTS; ++i) {
+                const InputImage& image = images[channels[tab][i].input];
+                if (image.exists) {
+                    rv[i * 2] = (GLfloat)image.bounds.x1 - rv[0];
+                    rv[i * 2 + 1] = (GLfloat)image.bounds.y1 - rv[1];
+                } else {
+                    rv[i * 2] = rv[i * 2 + 1] = 0;
+                }
+            }
+            glUniform2fv(pass.iChannelOffsetLoc, NBINPUTS, rv);
+        }
+        glCheckError();
+
 #ifdef USE_OSMESA
-            // render the tile if we are using osmesa
-            if (!aborted) {
-                glFlush(); // waits until commands are submitted but does not wait for the commands to finish executing
-            }
+        glPushAttrib(GL_ALL_ATTRIB_BITS); // (with OpenGL, OGLRender does it)
+#else
+        if ( !isBuffer && (dstComponents == OFX::ePixelComponentAlpha) ) {
+            // The value of an Alpha image is in the alpha channel of its texture, which the host may give to another
+            // effect as it is: the other channels stay 0. (OGLRender cleared them, and restores the mask)
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+        }
+#endif
+        glDisable(GL_BLEND);
+# ifdef USE_DEPTH
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+# else
+        glDisable(GL_DEPTH_TEST);
+#endif
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        glCheckError();
+
+        // Are your images pretty large? Maybe one approach would to render the scene in tiled chunks.
+        // For example, divide the window into an NxM grid of tiles, then render the scene into each tile with glScissor.
+        // After rendering each tile, check if there's user input and abort drawing the grid if needed.
+        // Ideally the tile size should be a multiple of llvmpipe's tile size which is 64x64.
+        // llvmpipe employs multiple threads to process tiles in parallel so your tiles should probably
+        // be 128x128 for 4 cores, 256x128 for 8 cores, etc.
+        int tile_w;
+        int tile_h;
+#ifdef USE_OSMESA
+        glEnable(GL_SCISSOR_TEST); // for Mesa tiled rendering only
+        {
+            // at least 1: a host may report 0 CPUs, and log(0) = -inf would be converted to int
+            unsigned int nCPUs = (std::max)(1u, OFX::MultiThread::getNumCPUs());
+            // - take the square root of nCPUs
+            // - compute the next closest power of two -> this gives the number of tiles for the x dimension
+            int pow2_x = (int)std::ceil(std::log( std::sqrt(nCPUs) ) / OFXS_LN2);
+            tile_w = 64 * (1 << pow2_x);
+            // - compute the next power of two for the other side
+            int pow2_y = (int)std::ceil(std::log( nCPUs / (double)(1 << pow2_x) ) / OFXS_LN2);
+            tile_h = 64 * (1 << pow2_y);
+            //DPRINT( ("Shadertoy: tile size: %d %d for %d CPUs\n", tile_w, tile_h, nCPUs) );
+        }
+#else
+        tile_w = width;
+        tile_h = height;
+#endif
+
+
+        aborted = aborted || hostAborts();
+        for (int y1 = 0; y1 < height && !aborted; y1 += tile_h) {
+            for (int x1 = 0; x1 < width && !aborted; x1 += tile_w) {
+#ifdef DEBUG_TIME
+                struct timeval t1, t2;
+                gettimeofday(&t1, NULL);
+#endif
+                glScissor(x1, y1, tile_w, tile_h);
+                if (isWebGL2) {
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                } else {
+                    glBegin(GL_QUADS);
+                    glVertex2f(0, 0);
+                    glVertex2f(0, height);
+                    glVertex2f(width, height);
+                    glVertex2f(width, 0);
+                    glEnd();
+                }
+                aborted = hostAborts();
+#ifdef USE_OSMESA
+                // render the tile if we are using osmesa
+                if (!aborted) {
+                    glFlush(); // waits until commands are submitted but does not wait for the commands to finish executing
+                }
 #endif
 #ifdef DEBUG_TIME
-            gettimeofday(&t2, NULL);
-            DPRINT( ( "rendering tile: %d %d %d %d took %d us\n", x1, y1, tile_w, tile_h, 1000000 * (t2.tv_sec - t1.tv_sec) + (t2.tv_usec - t1.tv_usec) ) );
+                gettimeofday(&t2, NULL);
+                DPRINT( ( "rendering tile: %d %d %d %d took %d us\n", x1, y1, tile_w, tile_h, 1000000 * (t2.tv_sec - t1.tv_sec) + (t2.tv_usec - t1.tv_usec) ) );
 #endif
+            }
         }
-    }
-    if (aborted) {
-        DPRINT( ("Shadertoy: aborted!\n") );
-    }
-    if (isWebGL2) {
-        glBindVertexArray( (GLuint)previousVertexArray );
-        glDeleteVertexArrays(1, &vertexArray);
-    }
-    glCheckError();
-
-    for (unsigned i = 0; i < NBINPUTS; ++i) {
-        if (shadertoy->iChannelLoc[i] >= 0) {
-            glActiveTexture(GL_TEXTURE0 + i);
-            glBindTexture(srcTarget[i], 0);
+        if (aborted) {
+            DPRINT( ("Shadertoy: aborted!\n") );
         }
-    }
-    glCheckError();
+        glCheckError();
 
-    glUseProgram(0);
-    glCheckError();
+        glUseProgram(0);
+        glCheckError();
 
-    // done; clean up.
+        // done; clean up.
 #ifdef USE_OSMESA
-    glPopAttrib();
+        glPopAttrib();
 #endif
+        for (int buffer = 0; buffer < NBBUFFERS; ++buffer) {
+            if ( tabUsed[buffer] && (lastReader[buffer] == tab) ) {
+                freeTextures.push_back(images[NBINPUTS + buffer].texture);
+            }
+        }
+    } // for (tab)
 
 #ifdef DEBUG_OPENGL_BITS
     {
@@ -2877,43 +2509,41 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
          */
         if (!aborted) {
             glFlush(); // waits until commands are submitted but does not wait for the commands to finish executing
-            if (!copyTextures) {
-                glFinish(); // waits for all previously submitted commands to complete executing
-            }
+            glFinish(); // waits for all previously submitted commands to complete executing
         }
         glCheckError();
 
 #ifdef USE_OPENGL
         // (OpenGL off-screen rendering only)
         // Read back the framebuffer content (OpenGL off-screen rendering only)
-        if (!aborted && !copyTextures) {
+        if (!aborted) {
             // Copy pixels back into the destination.
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
             glReadPixels(0, 0, w, h, GL_RGBA, type, rgba.empty() ? dstImage->getPixelAddress(renderWindow.x1, renderWindow.y1) : rgba.data());
         }
 
 #endif
-        objects.release();
-        glCheckError();
-#ifdef SHADERTOY_CORE_CONTEXT
-        if (coreContext) {
-            coreContext.reset();
-            aborted = aborted || abort();
-        }
-        if (!aborted && copyTextures) {
-            if ( !shadertoy->dstShared->copyToHost(hostViewport[0], hostViewport[1]) ) {
-                failSharedImages();
-            }
-            if (shadertoy->sharedImagesFailed) {
-                shadertoy->sharedImagesFailed = false;
-                clearPersistentMessage();
-            }
-        }
-#endif
         if ( !aborted && dstImage && !rgba.empty() ) {
             copyToImage(rgba, renderWindow, dstImage);
         }
     }
+    objects.release(); // in their context, which finish() leaves
+#ifdef USE_OPENGL
+    if (!aborted) {
+        if ( !render->finish() ) {
+            failRender();
+        }
+    }
+    const bool clearMessage = !aborted && shadertoy->renderFailed;
+    if (clearMessage) {
+        shadertoy->renderFailed = false;
+    }
+    render.reset();
+    contextDataLock = std::unique_lock<std::mutex>();
+    if (clearMessage) {
+        clearPersistentMessage();
+    }
+#endif
 
 #ifdef USE_OSMESA
     // detach the buffer and make osmesa available for other renders
@@ -2930,6 +2560,17 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     }
 } // ShadertoyPlugin::RENDERFUNC
 
+#ifdef USE_OPENGL
+std::unique_ptr<OFX::OGLContext>
+ShadertoyPlugin::createOpenGLContext(ShaderLanguageEnum language,
+                                     std::string& error)
+{
+    return (language == eShaderLanguageWebGL2) ? OFX::OGLContext::create(OFX::OGLContext::eKindCore, 3, 3, error) :
+           OFX::OGLContext::create(OFX::OGLContext::eKindLegacy, 2, 1, error);
+}
+
+#endif // USE_OPENGL
+
 /*
  * Action called when an effect has just been attached to an OpenGL
  * context.
@@ -2940,232 +2581,25 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
  *  - create an openCL or CUDA context that is bound to the host's OpenGL
  *    context so it can share buffers.
  */
+#ifdef USE_OPENGL
 void*
 ShadertoyPlugin::contextAttached(bool createContextData)
 {
-#ifdef DEBUG
-    DPRINT( ( "GL_RENDERER   = %s\n", (char *) glGetString(GL_RENDERER) ) );
-    DPRINT( ( "GL_VERSION    = %s\n", (char *) glGetString(GL_VERSION) ) );
-    DPRINT( ( "GL_VENDOR     = %s\n", (char *) glGetString(GL_VENDOR) ) );
-    DPRINT( ( "GL_SHADING_LANGUAGE_VERSION = %s\n", (char *) glGetString(GL_SHADING_LANGUAGE_VERSION) ) );
-#ifdef DEBUG
-    DPRINT( ( "GL_EXTENSIONS =" ) );
-    const char *s = (const char*)glGetString(GL_EXTENSIONS);
-    unsigned p = 0, end = 0;
-    char elem[1024];
-    while (s[p]) {
-        while ( s[p] && isspace(s[p]) ) {
-            ++p;
-        }
-        end = p;
-        while ( s[end] && !isspace(s[end]) ) {
-            ++end;
-        }
-        if (end != p) {
-            assert( (end - p) < (sizeof(elem) - 1) );
-            std::copy(s + p, s + end, elem);
-            elem[end - p] = 0;
-            DPRINT( ( " %s", elem ) );
-        }
-        p = end;
-    }
-    DPRINT( ( "\n" ) );
-#endif
-
-#endif
-
-    // Non-power-of-two textures are supported if the GL version is 2.0 or greater, or if the implementation exports the GL_ARB_texture_non_power_of_two extension. (Mesa does, of course)
-    int major, minor;
-    getGlVersion(&major, &minor);
-    std::string glVersion = unsignedToString((unsigned int)major) + '.' + unsignedToString((unsigned int)minor);
-    if (major == 0) {
-        sendMessage(OFX::Message::eMessageError, "", "Can not render: glGetString(GL_VERSION) failed.");
-        OFX::throwSuiteStatusException(kOfxStatFailed);
-    }
-    if (major < 2) {
-        if ( !glutExtensionSupported("GL_ARB_texture_non_power_of_two") ) {
-            sendMessage(OFX::Message::eMessageError, "", "Can not render: OpenGL 2.0 or GL_ARB_texture_non_power_of_two is required (this is OpenGL " + glVersion + ").");
-            OFX::throwSuiteStatusException(kOfxStatFailed);
-        }
-    }
-    // Shadertoy requirements:
-    // GL_VERSION_3_0 or GL_EXT_framebuffer_object or GL_ARB_framebuffer_object
-    // GL_VERSION_2_0 or GL_ARB_shader_objects
-    // GL_VERSION_2_0 or GL_ARB_vertex_shader
-    // GL_VERSION_1_5 or GL_ARB_vertex_buffer_object
-    // GL_VERSION_1_3 or GL_ARB_multitexture
-
-    if (major < 3) {
-        // GL_VERSION_3_0 or GL_EXT_framebuffer_object or GL_ARB_framebuffer_object
-        if ( !glutExtensionSupported("GL_EXT_framebuffer_object") &&
-             !glutExtensionSupported("GL_ARB_framebuffer_object") ) {
-            sendMessage(OFX::Message::eMessageError, "", "Can not render: OpenGL 3.0 or GL_EXT_framebuffer_object or GL_ARB_framebuffer_object is required (this is OpenGL " + glVersion + ").");
-            OFX::throwSuiteStatusException(kOfxStatFailed);
-        }
-       if ( (major == 2) && (minor < 1) ) {
-           // GL_VERSION_2_0 or GL_ARB_shader_objects
-           // GL_VERSION_2_0 or GL_ARB_vertex_shader
-           if ( !glutExtensionSupported("GL_ARB_shader_objects") ||
-                !glutExtensionSupported("GL_ARB_vertex_shader") ) {
-               sendMessage(OFX::Message::eMessageError, "", "Can not render: OpenGL 2.0 or GL_ARB_shader_objects and GL_ARB_vertex_shader is required for GLSL support (this is OpenGL " + glVersion + ").");
-               OFX::throwSuiteStatusException(kOfxStatFailed);
-           }
-           if ( (major == 1) && (minor < 5) ) {
-               // GL_VERSION_1_5 or GL_ARB_vertex_buffer_object
-               if ( !glutExtensionSupported("GL_ARB_vertex_buffer_object") ) {
-                   sendMessage(OFX::Message::eMessageError, "", "Can not render: OpenGL 1.5 or GL_ARB_vertex_buffer_object is required (this is OpenGL " + glVersion + ").");
-                   OFX::throwSuiteStatusException(kOfxStatFailed);
-               }
-           }
-
-        }
-    }
-
-#ifdef USE_OPENGL
 #ifdef DEBUG
     if (OFX::getImageEffectHostDescription()->isNatron && !createContextData) {
         DPRINT( ("ERROR: Natron did not ask to create context data\n") );
     }
 #endif
-    OpenGLContextData* contextData = &_openGLContextData;
-    assert(contextData->imageShader);
-    if (createContextData) {
-        contextData = new OpenGLContextData;
-        contextData->imageShader = new ShadertoyShader;
+    // (the OFX::OGLContext is made by the first render, which knows the language)
+    if (!createContextData) {
+        contextDetached(NULL);
+
+        return NULL;
     }
-    assert(contextData->imageShader);
-    // force recompiling the shader
-    contextData->imageShaderID = 0;
-    contextData->imageShaderUniformsID = 0;
-    contextData->haveAniso = glutExtensionSupported("GL_EXT_texture_filter_anisotropic");
-    if (contextData->haveAniso) {
-        GLfloat MaxAnisoMax;
-        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &MaxAnisoMax);
-        contextData->maxAnisoMax = MaxAnisoMax;
-        DPRINT( ("GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = %f\n", contextData->maxAnisoMax) );
-    } else {
-        contextData->maxAnisoMax = 1.;
-    }
-#else
-    assert(!createContextData); // context data is handled differently in CPU rendering
-#endif
+    OpenGLContextData* const contextData = new OpenGLContextData;
+    contextData->imageShader = new ShadertoyShader;
 
-#if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-    if (glGenVertexArrays == NULL) {
-        // Vertex arrays (only for WebGL 2, which needs OpenGL 3.3)
-        // GL_VERSION_3_0 or GL_ARB_vertex_array_object
-        glBindVertexArray = (PFNGLBINDVERTEXARRAYPROC)getProcAddress("glBindVertexArray");
-        glDeleteVertexArrays = (PFNGLDELETEVERTEXARRAYSPROC)getProcAddress("glDeleteVertexArrays");
-        glGenVertexArrays = (PFNGLGENVERTEXARRAYSPROC)getProcAddress("glGenVertexArrays");
-    }
-    if (glCreateProgram == NULL) {
-        // Program
-        // GL_VERSION_2_0 or (GL_ARB_shader_objects and GL_ARB_vertex_shader)
-        glCreateProgram = (PFNGLCREATEPROGRAMPROC)getProcAddress("glCreateProgram", "glCreateProgramObjectARB"); // ARB_shader_objects
-        glDeleteProgram = (PFNGLDELETEPROGRAMPROC)getProcAddress("glDeleteProgram", "glDeleteObjectARB"); // ARB_shader_objects
-        glUseProgram = (PFNGLUSEPROGRAMPROC)getProcAddress("glUseProgram", "glUseProgramObjectARB"); // ARB_shader_objects
-        glAttachShader = (PFNGLATTACHSHADERPROC)getProcAddress("glAttachShader", "glAttachObjectARB"); // ARB_shader_objects
-        glDetachShader = (PFNGLDETACHSHADERPROC)getProcAddress("glDetachShader", "glDetachObjectARB"); // ARB_shader_objects
-        glLinkProgram = (PFNGLLINKPROGRAMPROC)getProcAddress("glLinkProgram", "glLinkProgramARB"); // ARB_shader_objects
-        glGetProgramiv = (PFNGLGETPROGRAMIVPROC)getProcAddress("glGetProgramiv", "glGetObjectParameterivARB"); // ARB_shader_objects
-        glGetProgramInfoLog = (PFNGLGETPROGRAMINFOLOGPROC)getProcAddress("glGetProgramInfoLog", "glGetInfoLogARB"); // ARB_shader_objects
-        glGetShaderInfoLog = (PFNGLGETSHADERINFOLOGPROC)getProcAddress("glGetShaderInfoLog", "glGetInfoLogARB"); // ARB_shader_objects
-        glGetUniformLocation = (PFNGLGETUNIFORMLOCATIONPROC)getProcAddress("glGetUniformLocation", "glGetUniformLocationARB"); // ARB_shader_objects
-        glGetUniformfv = (PFNGLGETUNIFORMFVPROC)getProcAddress("glGetUniformfv", "glGetUniformfvARB"); // ARB_shader_objects
-        glGetUniformiv = (PFNGLGETUNIFORMIVPROC)getProcAddress("glGetUniformiv", "glGetUniformivARB"); // ARB_shader_objects
-        glUniform1i = (PFNGLUNIFORM1IPROC)getProcAddress("glUniform1i", "glUniform1iARB"); // ARB_shader_objects
-        glUniform2i = (PFNGLUNIFORM2IPROC)getProcAddress("glUniform2i", "glUniform2iARB"); // ARB_shader_objects
-        glUniform3i = (PFNGLUNIFORM3IPROC)getProcAddress("glUniform3i", "glUniform3iARB"); // ARB_shader_objects
-        glUniform4i = (PFNGLUNIFORM4IPROC)getProcAddress("glUniform4i", "glUniform4iARB"); // ARB_shader_objects
-        glUniform1iv = (PFNGLUNIFORM1IVPROC)getProcAddress("glUniform1iv", "glUniform1ivARB"); // ARB_shader_objects
-        glUniform2iv = (PFNGLUNIFORM2IVPROC)getProcAddress("glUniform2iv", "glUniform2ivARB"); // ARB_shader_objects
-        glUniform3iv = (PFNGLUNIFORM3IVPROC)getProcAddress("glUniform3iv", "glUniform3ivARB"); // ARB_shader_objects
-        glUniform4iv = (PFNGLUNIFORM4IVPROC)getProcAddress("glUniform4iv", "glUniform4ivARB"); // ARB_shader_objects
-        glUniform1f = (PFNGLUNIFORM1FPROC)getProcAddress("glUniform1f", "glUniform1fARB"); // ARB_shader_objects
-        glUniform2f = (PFNGLUNIFORM2FPROC)getProcAddress("glUniform2f", "glUniform2fARB"); // ARB_shader_objects
-        glUniform3f = (PFNGLUNIFORM3FPROC)getProcAddress("glUniform3f", "glUniform3fARB"); // ARB_shader_objects
-        glUniform4f = (PFNGLUNIFORM4FPROC)getProcAddress("glUniform4f", "glUniform4fARB"); // ARB_shader_objects
-        glUniform1fv = (PFNGLUNIFORM1FVPROC)getProcAddress("glUniform1fv", "glUniform1fvARB"); // ARB_shader_objects
-        glUniform2fv = (PFNGLUNIFORM2FVPROC)getProcAddress("glUniform2fv", "glUniform2fvARB"); // ARB_shader_objects
-        glUniform3fv = (PFNGLUNIFORM3FVPROC)getProcAddress("glUniform3fv", "glUniform3fvARB"); // ARB_shader_objects
-        glUniform4fv = (PFNGLUNIFORM4FVPROC)getProcAddress("glUniform4fv", "glUniform4fvARB"); // ARB_shader_objects
-        glUniformMatrix4fv = (PFNGLUNIFORMMATRIX4FVPROC)getProcAddress("glUniformMatrix4fv", "glUniformMatrix2fvARB"); // ARB_shader_objects
-        glGetAttribLocation = (PFNGLGETATTRIBLOCATIONPROC)getProcAddress("glGetAttribLocation", "glGetAttribLocationARB"); // ARB_vertex_shader
-        glVertexAttrib1f = (PFNGLVERTEXATTRIB1FPROC)getProcAddress("glVertexAttrib1f", "glVertexAttrib1fARB"); // ARB_vertex_shader
-        glVertexAttrib1fv = (PFNGLVERTEXATTRIB1FVPROC)getProcAddress("glVertexAttrib1fv", "glVertexAttrib1fvARB"); // ARB_vertex_shader
-        glVertexAttrib2fv = (PFNGLVERTEXATTRIB2FVPROC)getProcAddress("glVertexAttrib2fv", "glVertexAttrib2fvARB"); // ARB_vertex_shader
-        glVertexAttrib3fv = (PFNGLVERTEXATTRIB3FVPROC)getProcAddress("glVertexAttrib3fv", "glVertexAttrib3fvARB"); // ARB_vertex_shader
-        glVertexAttrib4fv = (PFNGLVERTEXATTRIB4FVPROC)getProcAddress("glVertexAttrib4fv", "glVertexAttrib4fvARB"); // ARB_vertex_shader
-        glVertexAttribPointer = (PFNGLVERTEXATTRIBPOINTERPROC)getProcAddress("glVertexAttribPointer", "glVertexAttribPointerARB"); // ARB_vertex_shader
-        glEnableVertexAttribArray = (PFNGLENABLEVERTEXATTRIBARRAYPROC)getProcAddress("glEnableVertexAttribArray", "glEnableVertexAttribArrayARB"); // ARB_vertex_shader
-        glGetActiveAttrib = (PFNGLGETACTIVEATTRIBPROC)getProcAddress("glGetActiveAttrib", "glGetActiveAttribARB"); // ARB_vertex_shader
-        glBindAttribLocation = (PFNGLBINDATTRIBLOCATIONPROC)getProcAddress("glBindAttribLocation", "glBindAttribLocationARB"); // ARB_vertex_shader
-        glGetActiveUniform = (PFNGLGETACTIVEUNIFORMPROC)getProcAddress("glGetActiveUniform", "glGetActiveUniformARB"); // ARB_shader_objects
-
-        // Shader
-        // GL_VERSION_2_0 or ARB_shader_objects
-        glCreateShader = (PFNGLCREATESHADERPROC)getProcAddress("glCreateShader", "glCreateShaderObjectARB"); // ARB_shader_objects
-        glDeleteShader = (PFNGLDELETESHADERPROC)getProcAddress("glDeleteShader", "glDeleteObjectARB"); // ARB_shader_objects
-        glShaderSource = (PFNGLSHADERSOURCEPROC)getProcAddress("glShaderSource", "glShaderSourceARB"); // ARB_shader_objects
-        glCompileShader = (PFNGLCOMPILESHADERPROC)getProcAddress("glCompileShader", "glCompileShaderARB"); // ARB_shader_objects
-        glGetShaderiv = (PFNGLGETSHADERIVPROC)getProcAddress("glGetShaderiv", "glGetObjectParameterivARB"); // ARB_shader_objects
-
-        // VBO
-        // GL_VERSION_1_5 or GL_ARB_vertex_buffer_object
-        glGenBuffers = (PFNGLGENBUFFERSPROC)getProcAddress("glGenBuffers", "glGenBuffersEXT", "glGenBuffersARB"); // ARB_vertex_buffer_object
-        glBindBuffer = (PFNGLBINDBUFFERPROC)getProcAddress("glBindBuffer", "glBindBufferEXT", "glBindBufferARB"); // ARB_vertex_buffer_object
-        glBufferData = (PFNGLBUFFERDATAPROC)getProcAddress("glBufferData", "glBufferDataEXT", "glBufferDataARB"); // ARB_vertex_buffer_object
-
-        // Multitexture
-        // GL_VERSION_1_3 or GL_ARB_multitexture
-        glActiveTexture = (PFNGLACTIVETEXTUREARBPROC)getProcAddress("glActiveTexture", "glActiveTextureARB");
-        // GL_VERSION_1_3_DEPRECATED
-        //glClientActiveTexture = (PFNGLCLIENTACTIVETEXTUREPROC)getProcAddress("glClientActiveTexture");
-        //glMultiTexCoord2f = (PFNGLMULTITEXCOORD2FPROC)getProcAddress("glMultiTexCoord2f");
-
-        // Framebuffers
-        // GL_VERSION_3_0 or GL_EXT_framebuffer_object or GL_ARB_framebuffer_object
-        //glIsFramebuffer = (PFNGLISFRAMEBUFFERPROC)getProcAddress("glIsFramebuffer", "glIsFramebufferEXT", "glIsFramebufferARB");
-        glBindFramebuffer = (PFNGLBINDFRAMEBUFFERPROC)getProcAddress("glBindFramebuffer", "glBindFramebufferEXT", "glBindFramebufferARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glDeleteFramebuffers = (PFNGLDELETEFRAMEBUFFERSPROC)getProcAddress("glDeleteFramebuffers", "glDeleteFramebuffersEXT", "glDeleteFramebuffersARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glGenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)getProcAddress("glGenFramebuffers", "glGenFramebuffersEXT", "glGenFramebuffersARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glCheckFramebufferStatus = (PFNGLCHECKFRAMEBUFFERSTATUSPROC)getProcAddress("glCheckFramebufferStatus", "glCheckFramebufferStatusEXT", "glCheckFramebufferStatusARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        //glFramebufferTexture1D = (PFNGLFRAMEBUFFERTEXTURE1DPROC)getProcAddress("glFramebufferTexture1D", "glFramebufferTexture1DEXT", "glFramebufferTexture1DARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glFramebufferTexture2D = (PFNGLFRAMEBUFFERTEXTURE2DPROC)getProcAddress("glFramebufferTexture2D", "glFramebufferTexture2DEXT", "glFramebufferTexture2DARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        //glFramebufferTexture3D = (PFNGLFRAMEBUFFERTEXTURE3DPROC)getProcAddress("glFramebufferTexture3D", "glFramebufferTexture3DEXT", "glFramebufferTexture3DARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glFramebufferRenderbuffer = (PFNGLFRAMEBUFFERRENDERBUFFERPROC)getProcAddress("glFramebufferRenderbuffer", "glFramebufferRenderbufferEXT", "glFramebufferRenderbufferARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        //glGetFramebufferAttachmentParameteriv = (PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC)getProcAddress("glGetFramebufferAttachmentParameteriv", "glGetFramebufferAttachmentParameterivEXT", "glGetFramebufferAttachmentParameterivARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glGenerateMipmap = (PFNGLGENERATEMIPMAPPROC)getProcAddress("glGenerateMipmap", "glGenerateMipmapEXT", "glGenerateMipmapARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-        glDrawBuffers = (PFNGLDRAWBUFFERSPROC)getProcAddress("glDrawBuffers", "glDrawBuffersEXT", "glDrawBuffersARB"); // EXT_framebuffer_object or ARB_framebuffer_object
-
-#ifdef USE_DEPTH
-        typedef void (APIENTRYP PFNGLGENRENDERBUFFERSPROC)(GLsizei n, GLuint* renderbuffers);
-        typedef void (APIENTRYP PFNGLBINDRENDERBUFFERPROC)(GLenum target, GLuint renderbuffer);
-        typedef void (APIENTRYP PFNGLRENDERBUFFERSTORAGEPROC)(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
-        typedef void (APIENTRYP PFNGLDELETERENDERBUFFERSPROC)(GLsizei n, const GLuint* renderbuffers);
-        glGenRenderbuffers= (PFNGLGENRENDERBUFFERSPROC)getProcAddress("glGenRenderbuffers", "glGenRenderbuffersEXT", "glGenRenderbuffersARB");
-        glBindRenderbuffer = (PFNGLBINDRENDERBUFFERPROC)getProcAddress("glBindRenderbuffer", "glBindRenderbufferEXT", "glBindRenderbufferARB");
-        glRenderbufferStorage = (PFNGLRENDERBUFFERSTORAGEPROC)getProcAddress("glRenderbufferStorage", "glRenderbufferStorageEXT", "glRenderbufferStorageARB");
-        glDeleteRenderbuffers = (PFNGLDELETERENDERBUFFERSPROC)getProcAddress("glDeleteRenderbuffers", "glDeleteRenderbuffersEXT", "glDeleteRenderbuffersARB");
-#endif
-
-        // GL_VERSION_3_2 or GL_ARB_sync or GL_EXT_sync
-        // Sync Objects https://www.opengl.org/wiki/Sync_Object
-        //glFenceSync = (PFNGLFENCESYNCPROC)getProcAddress("glFenceSync​", "glFenceSync​EXT", "glFenceSync​ARB");
-        //glIsSync = (PFNGLISSYNCPROC)getProcAddress("glIsSync", "glIsSyncEXT", "glIsSyncARB");
-        //glDeleteSync = (PFNGLDELETESYNCPROC)getProcAddress("glDeleteSync", "glDeleteSyncEXT", "glDeleteSyncARB");
-        //glClientWaitSync = (PFNGLCLIENTWAITSYNCPROC)getProcAddress("glClientWaitSync​", "glClientWaitSync​EXT", "glClientWaitSync​ARB");
-        //glWaitSync = (PFNGLWAITSYNCPROC)getProcAddress("glWaitSync​", "glWaitSync​EXT", "glWaitSync​ARB");
-    }
-#endif // if !defined(USE_OSMESA) && ( defined(_WIN32) || defined(__WIN32__) || defined(WIN32 ) )
-
-#ifdef USE_OPENGL
-    if (createContextData) {
-        return contextData;
-    }
-#endif
-
-    return NULL;
+    return contextData;
 } // ShadertoyPlugin::contextAttached
 
 /*
@@ -3181,29 +2615,27 @@ ShadertoyPlugin::contextAttached(bool createContextData)
 void
 ShadertoyPlugin::contextDetached(void* contextData)
 {
+    std::unique_lock<std::mutex> lock(_openGLContextDataMutex, std::defer_lock);
+    if (!contextData) {
+        lock.lock();
+    }
     // Shadertoy:
-#ifdef USE_OPENGL
     // The spec says the host calls this with the same OpenGL context active as in
     // kOfxActionOpenGLContextAttached, so this is where the GL program can be deleted
     // (deleting the ShadertoyShader alone leaked the program on each detach).
+    OpenGLContextData* const data = contextData ? (OpenGLContextData*)contextData : &_openGLContextData;
+    ShadertoyShader* const shader = (ShadertoyShader*)data->imageShader;
+    deleteShaderPrograms(shader);
     if (contextData) {
-        deleteShaderProgram( (ShadertoyShader*)( (OpenGLContextData*)contextData )->imageShader );
-        delete (ShadertoyShader*)( (OpenGLContextData*)contextData )->imageShader;
-        ( (OpenGLContextData*)contextData )->imageShader = NULL;
-        delete (OpenGLContextData*)contextData;
+        delete shader;
+        delete data;
     } else {
-        // the single context data is kept, but its program belongs to the detached context
-        ShadertoyShader* const shader = (ShadertoyShader*)_openGLContextData.imageShader;
-        deleteShaderProgram(shader);
-#     ifdef SHADERTOY_CORE_CONTEXT
-        shader->releaseCoreContext();
-#     endif
-        _openGLContextAttached = false;
+        // the single context data is kept, but its program belonged to the detached context
+        shader->context.reset();
     }
-#else
-    assert(!contextData); // context data is handled differently in CPU rendering
-#endif
 }
+
+#endif // USE_OPENGL
 
 #ifdef USE_OSMESA
 bool

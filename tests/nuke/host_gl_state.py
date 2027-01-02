@@ -5,6 +5,7 @@ each OpenGL render of the plug-in between watch() and its end, it sets unusual v
 plug-in, and compares:
 - the values of STATE and TEXTURE_UNIT_STATE, and the current context, before and after the render;
 - the parameters of each texture that the host gives to the plug-in, between clipLoadTexture and clipFreeTexture.
+It also keeps the four channels of a pixel of the last of these textures, as the plug-in leaves it.
 """
 
 import contextlib
@@ -43,6 +44,7 @@ MODELVIEW, TEXTURE_MATRIX_MODE = 0x1700, 0x1702
 BLEND, SCISSOR_TEST, UNPACK_ROW_LENGTH, UNPACK_ALIGNMENT = 0x0BE2, 0x0C11, 0x0CF2, 0x0CF5
 MIN_FILTER, MAG_FILTER, WRAP_S, WRAP_T, MAX_LEVEL, MAX_ANISOTROPY = 0x2801, 0x2800, 0x2802, 0x2803, 0x813D, 0x84FE
 NEAREST, CLAMP_TO_BORDER = 0x2600, 0x812D
+READ_FRAMEBUFFER, COLOR_ATTACHMENT0, RGBA, FLOAT = 0x8CA8, 0x8CE0, 0x1908, 0x1406
 ALL_ATTRIB_BITS, CLIENT_ALL_ATTRIB_BITS = 0xFFFFFFFF, 0xFFFFFFFF
 
 # name: (value of the OpenGL constant, number of values)
@@ -90,6 +92,7 @@ class HostGLState:
         self.gl, self.current_context = _libraries()
         self.errors = []  # what the renders changed
         self.renders = self.textures = 0  # what was compared
+        self.pixel = None  # the first pixel (RGBA) of the last texture that the plug-in freed
         self._watching = False
         self._loaded = {}  # texture handle: (target, index, parameters)
         self._get_plugin = ctypes.CDLL(plugin_binary).OfxGetPlugin
@@ -147,8 +150,22 @@ class HostGLState:
         texture, before = self._loaded.pop(handle, (None, None))
         if texture:
             self._compare("texture %d" % texture[1], before, self._texture_parameters(*texture))
+            self.pixel = self._first_pixel(*texture)
             self.textures += 1
         return self._real_suite.clipFreeTexture(handle)
+
+    def _first_pixel(self, target, index):
+        """The RGBA of the first pixel of a texture (read with a framebuffer)."""
+        gl = self.gl
+        read_framebuffer, framebuffer, pixel = int(self._get(0x8CAA, 1)[0]), c_uint(), (c_float * 4)()
+        gl.glGenFramebuffers(1, byref(framebuffer))
+        gl.glBindFramebuffer(READ_FRAMEBUFFER, framebuffer)
+        gl.glFramebufferTexture2D(READ_FRAMEBUFFER, COLOR_ATTACHMENT0, target, index, 0)
+        gl.glReadPixels(0, 0, 1, 1, RGBA, FLOAT, pixel)
+        gl.glBindFramebuffer(READ_FRAMEBUFFER, read_framebuffer)
+        gl.glDeleteFramebuffers(1, byref(framebuffer))
+        self._clear_errors()
+        return tuple(pixel)
 
     def _texture_parameters(self, target, index, new_values=None):
         gl = self.gl

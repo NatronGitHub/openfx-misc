@@ -24,7 +24,9 @@
 #ifndef Misc_Shadertoy_h
 #define Misc_Shadertoy_h
 
+#include <array>
 #include <memory>
+#include <string>
 #include <vector>
 #include <climits>
 #include <cfloat> // DBL_MAX
@@ -35,7 +37,13 @@
 #include "ofxsMultiThread.h"
 #include <mutex>
 
+namespace OFX {
+class OGLContext; // ofxsOGLRender.h
+}
+
 #define SHADERTOY_NBINPUTS 4 // number of input channels (the standard shadertoy has 4 inputs)
+#define SHADERTOY_NBBUFFERS 4 // Buffer A to Buffer D
+#define SHADERTOY_NBTABS (SHADERTOY_NBBUFFERS + 1) // the tabs that are rendered: the buffers, then Image
 #define SHADERTOY_NBUNIFORMS 20 // number of additional uniforms (if more than 7, Nuke 7's parameter page goes blank when unfolding the Extra Parameters group)
 #define SHADERTOY_NBUNIFORMS_NUKE7 7
 
@@ -44,6 +52,17 @@ namespace Shadertoy {
 void getShadertoyPluginID(OFX::PluginFactoryArray &ids);
 
 struct ShadertoyShaderOpenGL;
+
+// The tabs of a shader: those that are rendered, in their order, and the code that they have in common
+enum TabEnum
+{
+    eTabBufferA = 0, // to Buffer D
+    eTabImage = SHADERTOY_NBBUFFERS,
+    eTabCommon,
+};
+
+// The sources of the tabs, by TabEnum
+typedef std::array<std::string, SHADERTOY_NBTABS + 1> ShaderSources;
 
 /** @brief The plugin that does our work */
 class ShadertoyPlugin
@@ -94,6 +113,16 @@ public:
         eWrapRepeat = 0,
         eWrapClamp,
         eWrapMirror
+    };
+
+    // What a tab reads in its iChannel0..3
+    struct TabChannel
+    {
+        int input = 0; // an input of the node (0 to SHADERTOY_NBINPUTS - 1), or SHADERTOY_NBINPUTS + a buffer
+        FilterEnum filter = eFilterMipmap;
+        WrapEnum wrap = eWrapRepeat;
+        std::string label; // of the input of the node
+        std::string hint;
     };
 
     enum BBoxEnum
@@ -340,8 +369,6 @@ public:
         std::vector<bool> inputEnabled = std::vector<bool>(SHADERTOY_NBINPUTS);
         std::vector<std::string> inputLabel = std::vector<std::string>(SHADERTOY_NBINPUTS);
         std::vector<std::string> inputHint = std::vector<std::string>(SHADERTOY_NBINPUTS);
-        std::vector<FilterEnum> inputFilter = std::vector<FilterEnum>(SHADERTOY_NBINPUTS, eFilterMipmap);
-        std::vector<WrapEnum> inputWrap = std::vector<WrapEnum>(SHADERTOY_NBINPUTS, eWrapRepeat);
         BBoxEnum bbox = eBBoxDefault;
     };
 
@@ -415,10 +442,9 @@ private:
     void exitOpenGL();
     void exitMesa();
     void renderGL(const OFX::RenderArguments &args);
-    static bool openGLContextIsCurrent(); // (OpenGL-only) true if the calling thread has a current OpenGL context
+    // the context of a Shader Language in the current one, or null and the reason in error
+    static std::unique_ptr<OFX::OGLContext> createOpenGLContext(ShaderLanguageEnum language, std::string& error);
     void renderMesa(const OFX::RenderArguments &args);
-    void* contextAttachedMesa(bool createContextData);
-    void contextDetachedMesa(void* contextData);
 
     // override the rod call
     virtual bool getRegionOfDefinition(const OFX::RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
@@ -438,7 +464,18 @@ private:
     void updateExtra();
     void updateClips();
     void resetParamsValues();
-    bool loadImageShader(const std::string& fileName, bool isPreset);
+    enum ShaderUpdateEnum
+    {
+        eShaderUpdateNew, // the source of another shader, from a file or a preset
+        eShaderUpdateReload, // the file of the current shader, read again
+        eShaderUpdateAutoParams, // the sources as they are
+    };
+
+    void updateChannels(ShaderUpdateEnum update);
+    void enableInput(int input);
+    void getSources(ShaderSources& sources) const;
+    void setSources(const ShaderSources& sources);
+    bool loadImageShader(const std::string& fileName, bool isPreset, ShaderUpdateEnum update);
     static double ftod(float f);
 
     // do not need to delete these, the ImageEffect is managing them for us
@@ -447,8 +484,11 @@ private:
     std::vector<OFX::BooleanParam*> _inputEnable;
     std::vector<OFX::StringParam*> _inputLabel;
     std::vector<OFX::StringParam*> _inputHint;
-    std::vector<OFX::ChoiceParam*> _inputFilter;
-    std::vector<OFX::ChoiceParam*> _inputWrap;
+    // the input, the filter and the wrap mode of iChannel0..3 in each tab
+    typedef std::array<std::array<OFX::ChoiceParam*, SHADERTOY_NBINPUTS>, SHADERTOY_NBTABS> ChannelParams;
+    ChannelParams _channelInput;
+    ChannelParams _channelFilter;
+    ChannelParams _channelWrap;
     OFX::ChoiceParam *_bbox;
     OFX::ChoiceParam *_format;
     OFX::Int2DParam *_formatSize;
@@ -458,7 +498,7 @@ private:
     OFX::ChoiceParam *_imageShaderPreset;
     OFX::StringParam *_imageShaderPresetString;
     OFX::ChoiceParam *_shaderLanguage;
-    OFX::StringParam *_imageShaderSource;
+    std::array<OFX::StringParam*, SHADERTOY_NBTABS + 1> _sources; // by TabEnum
     OFX::PushButtonParam *_imageShaderCompile;
     OFX::IntParam *_imageShaderTriggerRender;
     OFX::BooleanParam *_imageShaderParamsUpdated;
@@ -505,23 +545,24 @@ private:
     struct OpenGLContextData
     {
         OpenGLContextData()
-            : haveAniso(false)
-            , maxAnisoMax(1.)
+            : maxAnisoMax(0.f)
             , imageShader(NULL)
             , imageShaderID(0)
             , imageShaderUniformsID(0)
         {
         }
 
-        bool haveAniso;
-        float maxAnisoMax;
+        float maxAnisoMax; // 0 if there is no anisotropic filter
         void *imageShader; //shader information
         unsigned int imageShaderID; // the shader ID compiled for this context
         unsigned int imageShaderUniformsID; // the ID for custom uniform locations
     };
 
     OpenGLContextData _openGLContextData; // (OpenGL-only) - the single openGL context, in case the host does not support kNatronOfxImageEffectPropOpenGLContextData
-    bool _openGLContextAttached; // (OpenGL-only) - set to true when the contextAttached function is executed - used for checking non-conformant hosts such as Sony Catalyst
+    // Guards _openGLContextData and its programs (CP.2). "Any instance of a plugin can have multiple renders running
+    // simultaneously" (eRenderFullySafe). An instance is attached to one OpenGL context at a time (ofxGPURender.h), but the
+    // off-screen renders of DaVinci Resolve are CPU renders, which may run in several threads, each with its own context.
+    std::mutex _openGLContextDataMutex;
     std::mutex _rendererInfoMutex;
     std::string _rendererInfo;
     int _rendererInfoPath; // which render path filled _rendererInfo, see render()
@@ -539,6 +580,31 @@ private:
 };
 
 void getChannelInfo(const char* fragmentShader, unsigned channel, std::string& label, std::string& hint, ShadertoyPlugin::FilterEnum& filter, ShadertoyPlugin::WrapEnum& wrap);
+
+// "Buffer A" to "Buffer D", "Image", "Common"
+const char* tabName(int tab);
+
+// true if there is only white space in the source: a buffer then does not exist
+bool isBlank(const std::string& source);
+
+// Split a file whose tabs start with lines "// Tab: Common", "// Tab: Buffer A" to "// Tab: Buffer D", and "// Tab: Image".
+// A file without these lines is an Image tab. The text before the first one goes to Common. Returns false, with a
+// message in error, if there is another name.
+bool splitTabs(const std::string& file, ShaderSources& sources, bool& hasTabs, std::string& error);
+
+// Why a source that does not compile may be wrong, if it has the lines "// Tab:" of a file; else ""
+std::string getTabsHint(const std::string& source);
+
+// What the comment "// iChannelN: ..." of the tab, else of Common, says of a channel: an input ("Buffer A", or
+// "iChannel1" for another input of the node) or the label of its own input, then a hint, a filter and a wrap mode. The
+// name of a buffer without a source is a label. What the comment doesn't say is as in previous, else the default value.
+ShadertoyPlugin::TabChannel getTabChannel(const ShaderSources& sources, int tab, unsigned channel, const ShadertoyPlugin::TabChannel* previous = nullptr);
+
+// Does the code of the tab, or of Common, name this channel, or may a macro of it?
+bool usesChannel(const ShaderSources& sources, int tab, unsigned channel);
+
+// In a compiler's log of this tab, replace the numbers of the source and of the line by "Buffer A, line 12" or "Common, line 3"
+std::string nameLogTabs(const std::string& log, int tab);
 
 void getBboxInfo(const char* fragmentShader, ShadertoyPlugin::BBoxEnum& bbox);
 

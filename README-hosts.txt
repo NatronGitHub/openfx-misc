@@ -271,8 +271,9 @@ Caveats/Bugs:
   use our own") replaces it with its own implementation, as it does on hosts that miss some of the
   suite's functions. Source: https://github.com/NatronGitHub/openfx-misc/issues/46.
 - the render action is always the CPU render (see "Version 19" above), but an OpenGL context may be
-  current: Shadertoy and TestOpenGL render with it if one is current (openGLContextIsCurrent(), see
-  ShadertoyRenderGL.cpp), and else with OSMesa. On the Fusion page, there is no current context, and
+  current: Shadertoy renders with it if it can run its Shader Language (createOpenGLContext() in
+  ShadertoyRender.h), TestOpenGL if there is one (openGLContextIsCurrent() in
+  TestOpenGLRenderGL.cpp), and else with OSMesa. On the Fusion page, there is no current context, and
   OpenGL calls crash Resolve. Without OSMesa, both plug-ins refuse to load on a host that does not
   advertise OpenGL render support, so their "no context" error path is only defensive. Source:
   https://github.com/NatronGitHub/openfx-misc/issues/69 (Resolve 19.1.4) and #127.

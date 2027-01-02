@@ -34,7 +34,6 @@
 #  include <dlfcn.h> // dlsym
 #endif
 
-// Same check as Shadertoy::ShadertoyPlugin::openGLContextIsCurrent() (ShadertoyRenderGL.cpp):
 // DaVinci Resolve calls the CPU render action, and we render with whatever OpenGL context is
 // current, but the Fusion page has none, and GL calls without one crash.
 bool

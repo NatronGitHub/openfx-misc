@@ -62,12 +62,21 @@ getChannelInfo(const char* fragmentShader,
                ShadertoyPlugin::FilterEnum& filter,
                ShadertoyPlugin::WrapEnum& wrap)
 {
-    char iChannelX[14] = "// iChannelX:"; // index 11 holds the channel character
-
-    assert(channel < 10 && iChannelX[11] == 'X');
-    iChannelX[11] = '0' + (char)channel;
-    const char* tok = iChannelX;
+    // the first comment "// iChannelX:" or "//iChannelX:"
+    assert(channel < 10);
+    const std::string iChannelX = std::string("iChannel") + (char)('0' + channel) + ':';
+    const char* tok = iChannelX.c_str();
     const char* tokpos = strstr(fragmentShader, tok);
+    while (tokpos != NULL) {
+        const char* before = tokpos;
+        while ( before > fragmentShader && isspacenonewline(before[-1]) ) {
+            --before;
+        }
+        if ( (before - fragmentShader >= 2) && (before[-1] == '/') && (before[-2] == '/') ) {
+            break;
+        }
+        tokpos = strstr(tokpos + 1, tok);
+    }
     if (tokpos == NULL) {
         label.clear();
         hint.clear();
@@ -305,6 +314,204 @@ identifiers(const std::string& text)
     }
 
     return ids;
+}
+
+const char*
+tabName(int tab)
+{
+    static const char* const names[SHADERTOY_NBTABS + 1] = {"Buffer A", "Buffer B", "Buffer C", "Buffer D", "Image", "Common"};
+
+    assert(0 <= tab && tab <= eTabCommon);
+
+    return names[tab];
+}
+
+bool
+isBlank(const std::string& source)
+{
+    return source.find_first_not_of(" \t\r\n") == std::string::npos;
+}
+
+// without the white space and the case: "Buffer A", "buffer a" and "BufferA" are the same name
+static std::string
+simplifiedName(const std::string& name)
+{
+    std::string simplified;
+    for (char c : name) {
+        if ( !std::isspace( (unsigned char)c ) ) {
+            simplified += (char)std::tolower( (unsigned char)c );
+        }
+    }
+
+    return simplified;
+}
+
+// the tab of this name, or -1
+static int
+tabOfName(const std::string& name)
+{
+    const std::string simplified = simplifiedName(name);
+    for (int tab = 0; tab <= eTabCommon; ++tab) {
+        if ( simplified == simplifiedName( tabName(tab) ) ) {
+            return tab;
+        }
+    }
+
+    return -1;
+}
+
+bool
+splitTabs(const std::string& file,
+          ShaderSources& sources,
+          bool& hasTabs,
+          std::string& error)
+{
+    sources.fill( std::string() );
+    hasTabs = false;
+    std::string header; // the text before the first tab
+    std::string unknown; // the first name that is not one of a tab
+    std::string* current = &header;
+    std::size_t start = 0;
+    while ( start < file.size() ) {
+        std::size_t end = file.find('\n', start);
+        end = (end == std::string::npos) ? file.size() : end + 1;
+        const std::string line = file.substr(start, end - start);
+        start = end;
+        const std::string simplified = simplifiedName(line);
+        if (simplified.compare(0, 6, "//tab:") != 0) {
+            *current += line;
+            continue;
+        }
+        const int tab = tabOfName( simplified.substr(6) );
+        if (tab < 0) {
+            // an ordinary comment, if the file has no tabs
+            if ( unknown.empty() ) {
+                unknown = line.substr(line.find(':') + 1);
+                unknown.erase( 0, unknown.find_first_not_of(" \t") );
+                unknown.erase(unknown.find_last_not_of(" \t\r\n") + 1);
+            }
+            *current += line;
+            continue;
+        }
+        hasTabs = true;
+        current = &sources[tab];
+    }
+    if ( hasTabs && !unknown.empty() ) {
+        error = "the tab \"" + unknown + "\" is not supported: the tabs are Common, Buffer A to Buffer D, and Image";
+
+        return false;
+    }
+    if (!hasTabs) {
+        sources[eTabImage] = header;
+    } else if ( !isBlank(header) ) {
+        sources[eTabCommon] = header + sources[eTabCommon];
+    }
+
+    return true;
+} // splitTabs
+
+ShadertoyPlugin::TabChannel
+getTabChannel(const ShaderSources& sources,
+              int tab,
+              unsigned channel,
+              const ShadertoyPlugin::TabChannel* previous)
+{
+    // (the comment of the tab is the first one found)
+    const std::string text = sources[tab] + '\n' + sources[eTabCommon];
+    ShadertoyPlugin::TabChannel c;
+    getChannelInfo(text.c_str(), channel, c.label, c.hint, c.filter, c.wrap);
+    c.input = previous ? previous->input : (int)channel;
+    const int inputTab = tabOfName(c.label);
+    if ( (0 <= inputTab) && (inputTab < SHADERTOY_NBBUFFERS) ) {
+        const int buffer = SHADERTOY_NBINPUTS + inputTab;
+        if ( !isBlank(sources[inputTab]) ) {
+            c.input = buffer;
+            c.label.clear();
+        } else if (c.input == buffer) { // the label of the input of the node, which may be the image of another Shadertoy
+            c.input = (int)channel;
+        }
+    }
+    const std::string simplified = simplifiedName(c.label);
+    for (int i = 0; i < SHADERTOY_NBINPUTS; ++i) {
+        if ( simplified == std::string("ichannel") + (char)('0' + i) ) {
+            c.input = i;
+            c.label.clear();
+        }
+    }
+    if ( previous && (c.input != previous->input) ) {
+        previous = nullptr; // its filter and its wrap mode were set for another image
+    }
+    // the filter and the wrap mode again, now that their defaults are known: those of the web site for a buffer
+    const bool likeBuffer = (tab != eTabImage) || (c.input >= SHADERTOY_NBINPUTS);
+    c.filter = previous ? previous->filter : likeBuffer ? ShadertoyPlugin::eFilterLinear : ShadertoyPlugin::eFilterMipmap;
+    c.wrap = previous ? previous->wrap : likeBuffer ? ShadertoyPlugin::eWrapClamp : ShadertoyPlugin::eWrapRepeat;
+    std::string label;
+    getChannelInfo(text.c_str(), channel, label, c.hint, c.filter, c.wrap);
+
+    return c;
+}
+
+bool
+usesChannel(const ShaderSources& sources,
+            int tab,
+            unsigned channel)
+{
+    const std::string name = std::string("iChannel") + (char)('0' + channel);
+    for (int t : {tab, (int)eTabCommon}) {
+        const std::set<std::string> ids = identifiers(sources[t]);
+        if ( ids.count(name) || ids.count("iChannel") ) { // (iChannel##n, in a macro, may be any channel)
+            return true;
+        }
+    }
+
+    return false;
+}
+
+std::string
+nameLogTabs(const std::string& log,
+            int tab)
+{
+    // The lines are "ERROR: 0:12: message" (macOS, AMD, Intel), "0(12) : message" (NVIDIA) or "0:12(5): message" (Mesa),
+    // where 0 is the tab and 1 is Common, see imageShaderSource()
+    std::string named;
+    std::size_t start = 0;
+    while ( start < log.size() ) {
+        std::size_t end = log.find('\n', start);
+        end = (end == std::string::npos) ? log.size() : end + 1;
+        const std::string line = log.substr(start, end - start);
+        start = end;
+        const std::size_t digit = line.find_first_of("0123456789");
+        const bool atStart = (digit == 0) || ( (digit != std::string::npos) && (digit >= 2) && (line.compare(digit - 2, 2, ": ") == 0) );
+        if ( atStart && ( (line[digit] == '0') || (line[digit] == '1') ) &&
+             ( digit + 2 < line.size() ) && ( (line[digit + 1] == ':') || (line[digit + 1] == '(') ) &&
+             std::isdigit( (unsigned char)line[digit + 2] ) ) {
+            std::size_t rest = digit + 2;
+            while ( rest < line.size() && std::isdigit( (unsigned char)line[rest] ) ) {
+                ++rest;
+            }
+            named += line.substr(0, digit) + tabName(line[digit] == '0' ? tab : (int)eTabCommon) + ", line " + line.substr(digit + 2, rest - digit - 2);
+            if ( (rest < line.size()) && (line[rest] == ')') ) {
+                ++rest;
+            }
+            named += line.substr(rest);
+        } else {
+            named += line;
+        }
+    }
+
+    return named;
+} // nameLogTabs
+
+std::string
+getTabsHint(const std::string& source)
+{
+    ShaderSources sources;
+    bool hasTabs;
+    std::string error;
+    splitTabs(source, sources, hasTabs, error);
+
+    return hasTabs ? std::string("lines \"// Tab:\" separate the tabs of a file only: save the source and use \"Load from File\", or "
+                                 "copy each tab into its own source") : std::string();
 }
 
 std::string

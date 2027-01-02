@@ -1,6 +1,6 @@
-Apply a [Shadertoy](http://www.shadertoy.com) fragment shader (multipass shaders and sound are not supported).
+Apply a [Shadertoy](http://www.shadertoy.com) fragment shader (sound, and the buffers that read the image of the previous frame, are not supported).
 
-This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). Multipass shaders and sound are not supported, but some multipass shaders can still be implemented by chaining several Shadertoy nodes, one for each pass.
+This plugin runs the image shaders of [Shadertoy](https://www.shadertoy.com). It also renders their buffers, except those that read the image of the previous frame (see "Common and Buffer tabs" below). Sound is not supported.
 
 The "Shader Language" parameter, in the "Image Shader" group, gives the language of the shader source:
 
@@ -12,8 +12,8 @@ See also the [Shadertoy/GLSL tutorial](https://www.shadertoy.com/view/Md23DV).
 
 ### Running a shader of shadertoy.com
 
-1. In the "Image Shader" group, copy the code of the "Image" tab of the shader into "Source". If the shader has a "Common" tab, copy the code of that tab first, and the code of the "Image" tab below it. Shaders with "Buffer" tabs are multipass shaders (see below).
-2. Set "Shader Language" to "WebGL 2", then press "Compile". If there is an error, the line numbers in its messages are those of "Source".
+1. In the "Image Shader" group, copy the code of the "Image" tab of the shader into "Source". If the shader has other tabs, copy the code of each one into the source of the group that has its name, "Common" or "Buffer A" to "Buffer D", and set the "Input" of each channel of each tab (see "Common and Buffer tabs" below).
+2. Set "Shader Language" to "WebGL 2", then press "Compile". If there is an error, the line numbers in its messages are those of "Source", or of the tab that the message names.
 3. Connect an image to each iChannel input that the shader uses, and set the filter and wrap parameters of that input as on the web site.
 
 A comment line `// Language: WebGL 2` (or `// Language: WebGL 1`) in the source sets "Shader Language" when the source is loaded from a file or a preset, pasted, or edited. Without this comment, "Shader Language" stays as it is, except when a preset is loaded: a preset without this comment is in WebGL 1. Undoing a paste brings back the source, but not "Shader Language".
@@ -249,6 +249,9 @@ The extensions are:
   `// iChannel0: Source (Source image.), filter=linear, wrap=clamp`
 * The following comment line sets the "Shader Language" parameter when the source is loaded, pasted or edited (possible values are WebGL 1 and WebGL 2):
   `// Language: WebGL 2`
+* These comment lines make a channel read a buffer, and start a tab in a file (see "Common and Buffer tabs" below):
+  `// iChannel0: Buffer A, filter=nearest, wrap=clamp`
+  `// Tab: Buffer A`
 * And this one sets the output bounding box (possible values are Default, Union, Intersection, and iChannel0 to iChannel3):
   `// BBox: iChannel0`
 
@@ -312,18 +315,39 @@ An alternative solution would be to convert all Shadertoy inputs from linear to 
 
 As an example, take a look at the changes made to the [Barrel Blur Chroma](https://www.shadertoy.com/view/XssGz8) Shadertoy: the OpenFX version is available as a preset in the Shadertoy node as "Effects/Barrel Blur Chroma". When it was converted to OpenFX, all gamma compression and decompression operations were identified and removed.
 
-### Multipass shaders
+### Common and Buffer tabs
 
-Most multipass shaders (those using BufA, BufB, BufC, or BufD) can be implemented using the Shadertoy plugin.
+A shader of shadertoy.com may have a Common tab, whose code comes before that of all the other tabs, and four buffers, Buffer A to Buffer D. A buffer is an image that the tabs after it can read. For each frame, the tabs are rendered in the order Buffer A, Buffer B, Buffer C, Buffer D, Image. A buffer that Image does not use, directly or through another buffer, is not rendered.
 
-The shader sources for two sample multipass shadertoys are available as Natron PyPlugs (but the shader sources are also available separately next to the PyPlugs if you want to use these in another OpenFX host:
+In the "Image Shader" group:
 
-- a [3-pass circular bokeh blur](https://www.shadertoy.com/view/Xd33Dl) (available as [Community/GLSL/BokehCircular_GL](https://github.com/NatronGitHub/natron-plugins/tree/master/GLSL/Blur/BokehCircular_GL) in natron-plugins)
-- a [4-pass octagonal bokeh blur](https://www.shadertoy.com/view/lst3Df) (available as [Community/GLSL/BokehOctagon_GL](https://github.com/NatronGitHub/natron-plugins/tree/master/GLSL/Blur/BokehOctagon_GL) in natron-plugins)
+* Each tab has a source: "Source" for Image, and one in each of the groups "Common", "Buffer A", "Buffer B", "Buffer C" and "Buffer D". A buffer without a source does not exist, and is read as black.
+* In each tab, the "Input" of iChannel0 to iChannel3 is an input of the node or a buffer. It is next to the filter and the wrap mode of this channel, and is visible if the code uses the channel. On the web site, click on a tab to see what its channels read.
 
-The principle is very simple: since multipass cannot be done using a single Shadertoy, use several Shadertoy nodes, route the textures between them, and link the parameters. You can learn from these two examples. To figure out the route between textures, click on the tab for each shader in shadertoy.com, and check which shader output is connected to the input textures (iChannel0, etc.) for this shader. The connections between nodes should follow these rules.
+A comment line in the source of the tab can set the input, the filter and the wrap mode of a channel. It is read when a file or a preset is loaded, and by "Reload" and "Auto. Params":
 
-The only multipass effects that can not be implemented are the shaders that read back the content of a buffer to compute that same buffer, because compositing graphs cannot have loops (the execution of such a graph would cause an infinite recursion). One example is [this progressive lightmap render](https://www.shadertoy.com/view/MttSWS), where BufB from the previous render is read back as iChannel1 in the BufB shader.
+    // iChannel0: Buffer A, filter=nearest, wrap=clamp
+    // iChannel1: iChannel2
+
+Here, iChannel0 reads Buffer A, and iChannel1 reads the third input of the node. A new shader, from "Load from File" or "Load from Preset", replaces everything: a channel without this comment reads the input of the node that has its number, and a buffer is read with the linear filter and the clamp wrap mode if the comment does not give them. "Reload" and "Auto. Params" change only what a comment gives, and keep what was set by hand. A comment that gives a channel another input also gives it the default filter and wrap mode of that input. If the file no longer has a buffer, "Reload" makes the channels that read it those of a new shader. BBox always keeps its value if no comment gives it.
+
+A comment in Common is for the channels of all the tabs that have no comment of their own. If the buffer that a comment names has no source, the channel reads the input of the node, and the name is the label of that input. Selecting an input of the node for a channel enables that input.
+
+A file, or a preset, can hold all the tabs. Each one starts with a line that names it:
+
+    // Tab: Common
+    // Tab: Buffer A
+    // Tab: Image
+
+The text before the first of these lines belongs to Common, with its comments on the channels. A line that starts with `// Tab:` counts even inside a comment `/* */`. Loading a file replaces all the tabs: a file without these lines is the Image tab, and the other tabs are emptied. These lines only work in a file: in a source, they are comments.
+
+The limits are:
+
+* __Previous frame:__ a buffer that reads itself or a later buffer reads the image of the previous frame, as simulations and accumulations do. This is not supported yet: the render stops with a message.
+* __Inputs:__ all the tabs share the four inputs of the node.
+* __Same image in two channels:__ if two channels of a tab read the same image, both have the filter and the wrap mode of the last one.
+* __Extra parameters:__ a uniform that has the same name in several tabs is one parameter. It must have the same type in all of them.
+* __Size:__ a buffer has the size of `iResolution`. It is made of 32-bit floating-point numbers that are not limited to the range 0 to 1, and its alpha channel is kept. A host that renders an image in several parts renders the buffers again for each part. A buffer takes 16 bytes per pixel, and a third more if a tab reads it with a mipmap filter. The CPU renderer takes more: with four buffers, a render of a 4096x2160 image took 1.1 to 1.5 GB, where the Image tab alone took 0.25 GB, and each render that a host runs in parallel takes its own.
 
 ### Default textures and videos
 
