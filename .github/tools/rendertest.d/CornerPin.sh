@@ -107,7 +107,7 @@ _tile_renders "CornerPin perspective" CornerPinPlugin "from3=720,288 from4=0,288
 # with each path but Rows (which renders on the CPU)
 _a="-i Source=checker:3 from1=0,0 from2=768,0 from3=768,576 from4=0,576 -s to1@0=300,200 -s to1@2=320,180 -s to2@0=420,180 -s to2@2=460,190 -s to3@0=460,330 -s to3@2=440,360 -s to4@0=330,300 -s to4@2=310,320"
 tests+=(
-    "CornerPin GPU motion blur 1|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=1 --frames 1,0 --window 320,210,440,300"
+    "CornerPin GPU motion blur 1|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1+gputies=3||$_a motionBlur=1 --frames 1,0 --window 320,210,440,300"
     "CornerPin GPU motion blur 10|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=10 --frames 1,0 --window 360,240,400,270"
     "CornerPin GPU motion blur NaN and infinities|net.sf.openfx.CornerPinPlugin|filter|float|notidentity+framesdiffer+gpuframes=0,1||--nonfinite-inputs -i Source=file:unnan.pfm from1=0,0 from2=68.26666666666667,0 from3=68.26666666666667,48 from4=0,48 -s to1@0=2,1 -s to1@2=6,3 to2=66,3 to3=64,46 to4=1,47 motionBlur=1 --frames 1,0"
 )

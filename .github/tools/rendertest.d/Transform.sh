@@ -226,10 +226,13 @@ tests+=(
     "Transform GPU motion blur 100|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=100 --frames 1,0"
     "Transform GPU motion blur scale 0.5|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=1 --scale 0.5 --frames 1,0"
     "Transform GPU motion blur shutter offset|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||$_a motionBlur=1 shutter=2 shutterOffset=Centered --frames 1,0"
-    # gputol=: at frame 1, the pixel (189, 158) differs by 2.2e-5 on Metal and on an NVIDIA GPU (the others
-    # by less than 1e-6): its variance asks for 26.98 samples on the CPU, which takes 26, and the GPU takes 27 (a
-    # sample-count tie: SupportExt's doc/gpu-filters.md, Section 8.2)
-    "Transform GPU motion blur Lanczos6 black outside 0|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1+gputol=3e-5||$_a motionBlur=1 filter=Lanczos6 black_outside=0 --frames 1,0"
+    # gputies=: sample-count ties (SupportExt's doc/gpu-filters.md, Section 8.2): the variance asks the CPU for 26.98
+    # samples at the pixel (189, 158) of frame 1, and for 19.97 at (187, 157). It takes 26 and 19; Metal, an NVIDIA GPU
+    # and PoCL take 27 at the first, and PoCL 20 at the second: 2.2e-5 and 2.2e-4 apart. At (158, 139) of frame 0, it
+    # asks for 21.94; with 22, the next check asks for more, up to 40, and the mean moves by 2.2e-3. The numbers of
+    # gputies=, here, in CornerPin.sh and in Card3D.sh, are those of the pixels of a file that tie when each sample of
+    # the CPU changes by a random 1e-6 of its value; the other motion blur renders have none
+    "Transform GPU motion blur Lanczos6 black outside 0|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1+gputies=2||$_a motionBlur=1 filter=Lanczos6 black_outside=0 --frames 1,0"
     "Transform GPU motion blur scaled down|net.sf.openfx.TransformPlugin|filter|float|nonconst+framesdiffer+gpuframes=0,1||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@2=0.1,0.1 -s rotate@0=0 -s rotate@2=20 motionBlur=1 --frames 1,0 --window 280,220,420,330"
     "Transform GPU motion blur RGB|net.sf.openfx.TransformPlugin|filter|float|nonconst+comps=RGB+framesdiffer+gpuframes=0,1||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#rgb center=125,116 -s translate@0=0,0 -s translate@2=48,16 -s rotate@0=0 -s rotate@2=24 motionBlur=1 --frames 1,0"
     "Transform GPU motion blur Alpha|net.sf.openfx.TransformPlugin|filter|float|nonconst+comps=Alpha+framesdiffer+gpuframes=0,1||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#alpha center=125,116 -s translate@0=0,0 -s translate@2=48,16 -s rotate@0=0 -s rotate@2=24 motionBlur=1 --frames 1,0"

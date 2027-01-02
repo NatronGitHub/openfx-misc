@@ -15,6 +15,7 @@
 #   passes; a CPU retry fails both, and a render on the CPU fails gpuframes=;
 # - gputol=1e-3 (the same): a GPU image that differs by 1e-4 passes, but not without it; and where the GPU
 #   renders one frame of two, gpuframes=0 passes and gpuframes=0,1 fails;
+# - gputies=1 (the same): one pixel that differs by 1e-4 passes, but not by 5e-3, nor a NaN for a number;
 # - maxsec=60 alone (the same, on the CPU): passes in a debug build too, which has no time limit, and where nothing is
 #   left to check; an empty expectation fails in both builds.
 # Usage: .github/tools/tests/regression/rendertest-gpu-devices-test.sh (from anywhere; needs bash,
@@ -30,7 +31,7 @@ cat > "$work/hostDemo" <<'E2'
 #!/bin/bash
 # stub: --gpu-devices prints $DEVICES; a render (-o OUT --report REPORT) writes images of one pixel, and a
 # report whose renders have, with --gpu=, the members $GPU_RENDER (only those of the frame $GPU_FRAME, if set).
-# The image is 0.5, but 0.5001 on the GPU with $GPU_DIFFERS
+# The image is 0.5, but on the GPU the float $GPU_DIFFERS (its bytes for printf), if set
 if [ "$1" = --gpu-devices ]; then
     cat "$DEVICES"
     echo "  Warning: --gpu-devices: a warning" >&2
@@ -48,7 +49,7 @@ done
 [ -n "$out" ] && [ -n "$report" ] || exit 1
 renders=
 pixel='\0\0\0\077' # 0.5
-[ -z "$gpu" ] || [ -z "$GPU_DIFFERS" ] || pixel='\216\006\0\077' # 0.5001
+[ -z "$gpu" ] || [ -z "$GPU_DIFFERS" ] || pixel=$GPU_DIFFERS
 for frame in 0l 0r 1l 1r; do # the test case's two frames, of two views
     printf "Pf\\n1 1\\n-1.0\\n$pixel" > "$out.$frame.pfm"
     view=0
@@ -126,7 +127,7 @@ tests+=(
     "Limit maxsec|net.sf.openfx.Invert|filter|float|maxsec=60||-i Source=ramp"
     "Limit none|net.sf.openfx.Invert|filter|float|||-i Source=ramp"
 )
-for _e in noretry gpuframes=0,1 gputol=1e-3+gpuframes=0 comps=RGBA; do
+for _e in noretry gpuframes=0,1 gputol=1e-3+gpuframes=0 gputies=1 comps=RGBA; do
     tests+=("Stub $_e|net.sf.openfx.Invert|filter|float|$_e||-i Source=ramp")
 done
 unset _e
@@ -151,10 +152,14 @@ check_expect ', "cuda": true, "cpuRetry": true' 'FAIL  *Stub noretry .*4 of 4 re
     'FAIL  *Stub gpuframes=0,1 .*the GPU rendered the times \[\], expected 0,1'
 check_expect '' 'ok  *Stub noretry .*0/4 renders on the GPU' \
     'FAIL  *Stub gpuframes=0,1 .*the GPU rendered the times \[\], expected 0,1'
-export GPU_DIFFERS=1 GPU_FRAME=0
+export GPU_DIFFERS='\216\006\0\077' GPU_FRAME=0 # 0.5001
 check_expect ', "cuda": true' 'ok  *Stub gputol=1e-3+gpuframes=0 .*2/4 renders on the GPU' \
+    'ok  *Stub gputies=1 .*2/4 renders on the GPU, up to 1 pixels of a file differ' \
     'FAIL  *Stub comps=RGBA .*1 samples differ' \
     'FAIL  *Stub gpuframes=0,1 .*the GPU rendered the times \[0\], expected 0,1'
+for GPU_DIFFERS in '\256\107\001\077' '\0\0\300\177'; do # 0.505, NaN
+    check_expect ', "cuda": true' 'FAIL  *Stub gputies=1 .*1 samples differ'
+done
 unset GPU_DIFFERS GPU_FRAME
 for debug in 0 1; do
     RENDERTEST_DEBUG=$debug API='' ONLY='^Limit ' check_expect '' 'ok  *Limit maxsec ' 'FAIL  *Limit none '

@@ -114,10 +114,12 @@
 #   builds fail when rendered, since it is always an identity). Without Invert in the plug-in path
 #   (e.g. a prefix with one bundle), these renders are skipped.
 # - with RENDERTEST_GPU, a GPU sample differs from the CPU's by more than N, and by more than 1e-5 times its
-#   magnitude (gputol=N instead of 1e-6, for a known difference, such as a motion blur that takes one sample more on
-#   the GPU: say why in the test), or a render fails on the GPU and is done again on the CPU (noretry: where the
-#   plug-in knows before the render that it needs the CPU), or the times whose renders were done on the GPU,
-#   without a CPU retry, are not exactly those listed (gpuframes=T,T...);
+#   magnitude (gputol=N instead of 1e-6, for a known difference: say why in the test), except in at most N pixels of
+#   each output file, whose finite samples may differ by up to 3e-3 (gputies=N, for motion blur: where the variance
+#   asks for almost a whole number of samples, rounding decides whether the GPU takes the same number as the CPU, see
+#   Transform.sh; the class, NaN or infinite, stays strict), or a render fails on the GPU and is done again on the CPU
+#   (noretry: where the plug-in knows before the render that it needs the CPU), or the times whose renders were done
+#   on the GPU, without a CPU retry, are not exactly those listed (gpuframes=T,T...);
 # - the parameters after the run (the results of an analysis: -s button presses
 #   a push button) do not have the expected value at t=0 (value:NAME=v,...),
 #   number of keys (keys:NAME=N) or first and last key times
@@ -740,7 +742,7 @@ if out0:
         elif expect == "nonconst":
             if out0["min"] == out0["max"]:
                 errors.append("t=0: constant output, expected an image")
-        elif expect.startswith("tol=") or expect.startswith("rtol=") or expect.startswith("gputol=") or expect.startswith("gpuframes=") or expect == "noretry":
+        elif expect.startswith("tol=") or expect.startswith("rtol=") or expect.startswith("gputol=") or expect.startswith("gputies=") or expect.startswith("gpuframes=") or expect == "noretry":
             pass
         elif expect.startswith("max="):
             want = [float(v) for v in expect[4:].split(",")]
@@ -1318,14 +1320,15 @@ unset _f
 unset -f _stage_inputs
 unset -f _tile_renders
 
-# gpu_compare FLOOR NORETRY FRAMES ARGS...: render the float render again with hostDemo --gpu=$gpu_api (ARGS: its hostDemo
-# arguments), and compare its output images (gpu.*) with the CPU render's (out.*), as RENDERTEST_GPU says.
+# gpu_compare FLOOR TIES NORETRY FRAMES ARGS...: render the float render again with hostDemo --gpu=$gpu_api (ARGS: its
+# hostDemo arguments), and compare its output images (gpu.*) with the CPU render's (out.*), as RENDERTEST_GPU says.
 # Prints "N/M renders on the GPU" (the renders of the run done on the GPU without a CPU retry), or why it
 # failed, and returns 1 on a failure. FLOOR: the absolute difference allowed (gputol=, else 1e-6);
+# TIES: the number of pixels of each file that may differ by up to 3e-3 (gputies=, else 0);
 # NORETRY: 1 if a CPU retry is a failure (noretry); FRAMES: the times to render on the GPU (gpuframes=), or empty.
 gpu_compare() {
-    local floor=$1 noretry=$2 frames=$3
-    shift 3
+    local floor=$1 ties=$2 noretry=$3 frames=$4
+    shift 4
     rm -f gpu.* gpureport.json
     # (the options before the render's arguments, which may end with parameter values)
     if ! hostdemo gpurun.log --gpu="$gpu_api" --format pfm -o gpu --report gpureport.json "$@"; then
@@ -1342,19 +1345,21 @@ def read(path):
         kind = f.readline().strip()
         w, h = map(int, f.readline().split())
         f.readline()
-        n = w * h * (3 if kind == b"PF" else 1)
-        return struct.unpack("<%df" % n, f.read(4 * n))
+        comps = 3 if kind == b"PF" else 1
+        n = w * h * comps
+        return comps, struct.unpack("<%df" % n, f.read(4 * n))
 
 def cls(v):
     # 0 finite, 1 NaN, 2 +inf, 3 -inf
     return 1 if v != v else (0 if abs(v) != float("inf") else (2 if v > 0 else 3))
 
 bad = []
+tied = 0
 cpu = sorted(glob.glob("out.*.pfm"))
 for c in cpu:
     g = "gpu" + c[3:]
     try:
-        a, b = read(c), read(g)
+        (comps, a), (_, b) = read(c), read(g)
     except OSError:
         bad.append("%s: no GPU image" % g)
         continue
@@ -1363,7 +1368,10 @@ for c in cpu:
         continue
     diff = [(i, u, v) for i, (u, v) in enumerate(zip(a, b))
             if cls(u) != cls(v) or (cls(u) == 0 and abs(u - v) > max(1e-5 * abs(u), float(sys.argv[2])))]
-    if diff:
+    pixels = {i // comps for i, u, v in diff}
+    if len(pixels) <= int(sys.argv[5]) and all(cls(u) == cls(v) and abs(u - v) <= 3e-3 for i, u, v in diff):
+        tied = max(tied, len(pixels))
+    else:
         bad.append("%s: %d samples differ (sample %d: CPU %r, GPU %r)" % ((g, len(diff)) + diff[0]))
 if not cpu:
     bad.append("no output image")
@@ -1377,9 +1385,10 @@ if sys.argv[4]:
     gpu_times = sorted({k.get("time") for k in renders} - cpu_times)
     if gpu_times != sorted(float(t) for t in sys.argv[4].split(",")):
         bad.append("the GPU rendered the times %s, expected %s" % (gpu_times, sys.argv[4]))
-print("; ".join(bad) if bad else "%d/%d renders on the GPU" % (on_gpu, len(renders)))
+print("; ".join(bad) if bad else "%d/%d renders on the GPU" % (on_gpu, len(renders)) +
+      (", up to %d pixels of a file differ (gputies=)" % tied if tied else ""))
 sys.exit(1 if bad else 0)
-' "$gpu_key" "$floor" "$noretry" "$frames" | tr -d '\r'
+' "$gpu_key" "$floor" "$noretry" "$frames" "$ties" | tr -d '\r'
 }
 
 # RENDERTEST_KEEP: keep the status ($1) of render $n, and its report and images if it rendered
@@ -1605,12 +1614,14 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
                [[ " $args " != *" --ofx14 "* ]] && [[ " $args " != *" --ofx11 "* ]]; then
                 gputol=1e-6
                 [[ "+$expect+" != *+gputol=* ]] || { gputol=${expect#*gputol=}; gputol=${gputol%%+*}; }
+                gputies=0
+                [[ "+$expect+" != *+gputies=* ]] || { gputies=${expect#*gputies=}; gputies=${gputies%%+*}; }
                 noretry=0
                 [[ "+$expect+" != *+noretry+* ]] || noretry=1
                 gpuframes=
                 [[ "+$expect+" != *+gpuframes=* ]] || { gpuframes=${expect#*gpuframes=}; gpuframes=${gpuframes%%+*}; }
                 # shellcheck disable=SC2086
-                gpu_compare "$gputol" "$noretry" "$gpuframes" -p "$id" -c "$ctx" -d "$depth" $args > gpucompare.txt && ok=1 || ok=0
+                gpu_compare "$gputol" "$gputies" "$noretry" "$gpuframes" -p "$id" -c "$ctx" -d "$depth" $args > gpucompare.txt && ok=1 || ok=0
                 result="$result; --gpu=$gpu_api: $(head -n 1 gpucompare.txt)"
                 [ $ok = 1 ] || tail -n +2 gpucompare.txt >> run.log
                 case "$(head -n 1 gpucompare.txt)" in 0/*) ;; [0-9]*) gpu_rendered=$((gpu_rendered + 1)) ;; esac

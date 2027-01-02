@@ -301,7 +301,7 @@ only the jobs that its changes need.
 - `.github/tools/tests/regression/rendertest-gpu-devices-test.sh`: tests that
   rendertest.sh stops when `RENDERTEST_GPU` asks for a device that hostDemo
   doesn't have, and fails when no render was done on the GPU, and tests its
-  `noretry`, `gpuframes=` and `gputol=`, offline.
+  `noretry`, `gpuframes=`, `gputol=` and `gputies=`, offline.
 - `.github/tools/tests/regression/watchdog-test.sh`: tests the Windows time
   limit of `lib.sh` (`run_with_watchdog`, `kill_tree`) on Linux or macOS, with
   stub `ps` and `taskkill` (bash 5.1 or later).
