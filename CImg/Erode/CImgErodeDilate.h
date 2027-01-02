@@ -101,7 +101,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      gives NaN there, whatever the render window (CImg's erode() and dilate() gave a NaN result that depended on
 //      where the NaN fell in the tile), and the ends of a line of radius + 2 pixels get the minimum or maximum over
 //      their element, not over the whole line
-// in place (version 3.0 is not released, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts, with the
+// in place (version 3.0 is not released, #831): renders on the GPU with OpenCL, Metal and CUDA on OFX 1.5 hosts, with the
 //      CPU's minimum and maximum (renderGPU()); very large structuring elements render on the CPU
 // in place (version 3.0 is not released, Natron#3219): outside the source's bounds (the margin that Expand RoD adds),
 //      the channels that are not processed are the source as it is there, black, where they got the value of the
@@ -115,7 +115,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinorOld 2
 // the first version with fractional sizes, rounded to the nearest radius (kParamSize is a Double2DParam)
 constexpr unsigned int kPluginVersionFractionalSize = 3;
-// the first version that renders on the GPU (renderGPU()), with OpenCL and Metal on OFX 1.5 hosts
+// the first version that renders on the GPU (renderGPU()), with OpenCL, Metal and CUDA on OFX 1.5 hosts
 constexpr unsigned int kPluginVersionGPU = 3;
 // the GPU's cost cap (renderGPU()): the samples that the passes of a render read, at most, in about 0.1 s on an
 // Apple M5 Pro (Metal) and 0.2 s on an NVIDIA A10G (OpenCL) for the two launches (2026-12-28): a 4K RGBA render up to
@@ -504,13 +504,6 @@ CImgErodeDilatePluginFactory<dilate, majorVersion>::describe(OFX::ImageEffectDes
     desc.setRenderThreadSafety(kRenderThreadSafety);
     // version 3 and later render on the GPU (renderGPU()); the older ones declare no API
     OFX::ofxsGPUDescribe( desc, CImgErodeDilatePlugin<dilate>::gpuApis(majorVersion) );
-
-#ifdef OFX_EXTENSIONS_NATRON
-    if (!dilate) {
-        // historically, only Erode sets the channel selector
-        desc.setChannelSelector(OFX::ePixelComponentRGBA); // Enable alpha by default, so it works OK on masks
-    }
-#endif
 }
 
 template <bool dilate, unsigned int majorVersion>

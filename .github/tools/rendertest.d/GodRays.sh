@@ -143,8 +143,8 @@ tests+=(
     "GodRays mask -0.5|net.sf.openfx.GodRays|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:16 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 scale=0.7,0.7 --frames 0"
     "GodRays 1 gamma 0, mask 1.5|net.sf.openfx.GodRays|filter|float|mean=0.0635,0.146,0.215,0.2765||-m 1 -i Source=checker:16 -i Mask=solid:1.5,1.5,1.5,1.5 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
 )
-# The GPU render of GodRays 2 (GodRaysKernels.h). With RENDERTEST_GPU=opencl or metal, rendertest.sh renders each float
-# render of this list again on the GPU and compares it with the CPU render: each sample within a relative 1e-5
+# The GPU render of GodRays 2 (GodRaysKernels.h). With RENDERTEST_GPU=opencl, metal or cuda, rendertest.sh renders
+# each float render of this list again on the GPU and compares it with the CPU render: each sample within a relative 1e-5
 # (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders: each filter with
 # a rotation and a scale of mergea.pfm's colours from -1 to 3 and alphas from -0.5 to 1.5; Deringing, Clamp, Max, Black
 # Outside off and Invert; a sampling along the columns (a rotation by about 90 degrees per pass); a source smaller than
@@ -161,7 +161,7 @@ tests+=(
     "GodRays GPU deringing black outside 0 max|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Keys deringing=1 black_outside=0 max=1 --frames 0"
     "GodRays GPU clamp invert|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Rifman clamp=1 invert=1 --frames 0"
     "GodRays GPU rotate 170 skew|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 scale=1.4,0.8 rotate=170 skewX=0.4 steps=3 --frames 0"
-    "GodRays GPU small source, black outside 0|net.sf.openfx.GodRays|filter|float|nonconst||$_a black_outside=0 gamma=2,1,1,1 --frames 0 --window 0,0,300,250"
+    "GodRays GPU small source, black outside 0|net.sf.openfx.GodRays|filter|float|nonconst||$_a black_outside=0 gamma=20,1,1,1 --frames 0 --window 0,0,300,250"
     "GodRays GPU PAR 2|net.sf.openfx.GodRays|filter|float|nonconst||$_a --par=2 --frames 0"
     "GodRays GPU scale 0.5|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=checker:5 scale=0.6,0.7 rotate=25 --scale 0.5 --frames 0"
     "GodRays GPU scale 0.5,0.25|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=checker:5 scale=0.6,0.7 rotate=25 filter=Box --scale 0.5,0.25 --frames 0"

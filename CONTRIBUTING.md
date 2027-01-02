@@ -291,9 +291,16 @@ only the jobs that its changes need.
 - `.github/tools/tests/regression/crc-compare-test.sh`: tests `crc-compare.sh`
   offline, on hand-made kept renders (a stub `rendertest.sh`), including two
   renders with the same label.
+- `.github/tools/check-cuda.sh ON|OFF <prefix> <hostDemo>`: checks that installed
+  bundles have CUDA kernels and declare CUDA, or neither (`OFXMISC_GPU_CUDA`); no
+  GPU is needed. No CI runner has an NVIDIA GPU: test a change of the GPU renders on
+  one with `RENDERTEST_GPU=cuda RENDERTEST_GPU_MIN=512 .github/tools/rendertest.sh <prefix>`,
+  on a build with `-DOFXMISC_GPU_CUDA=ON -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_CUDA=ON`.
+  The minimum is the one of the OpenCL renders in `ci.yml`: a CUDA render that fails is
+  done again on the CPU, with the right result, and only the count shows it.
 - `.github/tools/tests/regression/rendertest-gpu-devices-test.sh`: tests that
   rendertest.sh stops when `RENDERTEST_GPU` asks for a device that hostDemo
-  doesn't have, offline.
+  doesn't have, and fails when no render was done on the GPU, offline.
 - `.github/tools/tests/regression/watchdog-test.sh`: tests the Windows time
   limit of `lib.sh` (`run_with_watchdog`, `kill_tree`) on Linux or macOS, with
   stub `ps` and `taskkill` (bash 5.1 or later).

@@ -7,7 +7,7 @@ position, the copies streak away from it as crepuscular rays, and translated or 
 spin blur. Each copy is darkened from From Color towards To Color as it gets further along the range. Version 2 builds
 the $2^{\text{Steps}}$ copies in Steps passes, each averaging the previous image with a transformed copy of itself;
 version 1, kept for old projects, samples the source through every transform at each output pixel. Version 2 also
-renders on the GPU, with OpenCL and Metal.
+renders on the GPU, with OpenCL, Metal and CUDA.
 
 ## Summary
 
@@ -38,8 +38,8 @@ of its transformed copy for the next ones. With Black Outside, each image is bla
 pixels repeat. Only the part of each image that the next pass reads for the render window is computed, and the
 region of interest on the source is the part of the first image that the passes need.
 
-On a host that renders with OpenCL or Metal, version 2 makes the same passes on the GPU, within a relative $10^{-5}$ of
-the CPU's result. Only the widest filters stay on the CPU, which is as fast for them.
+On a host that renders with OpenCL, Metal or CUDA, version 2 makes the same passes on the GPU, within a relative
+$10^{-5}$ of the CPU's result. Only the widest filters stay on the CPU, which is as fast for them.
 
 Version 1 renders the same average directly: at each output pixel, it samples the source through each of the $N$
 inverse transforms, filters each sample over its own footprint, and takes the mean, or with Max the largest. Its
@@ -319,12 +319,15 @@ of the largest region, and $J(1)$ is computed once per render.
 
 ## On the GPU
 
-On a host that renders with OpenCL or Metal, version 2 runs the same render on the GPU, for all its parameters but the
-widest filters, which stay on the CPU (see the cost cap below). Its passes suit a GPU: each pixel of a pass reads the
+On a host that renders with OpenCL, Metal or CUDA, version 2 runs the same render on the GPU, for all its parameters
+but the widest filters, which stay on the CPU (see the cost cap below). Its passes suit a GPU: each pixel of a pass reads the
 previous image at its own position and around one transformed position, and writes nothing else. Version 1 stays on the
 CPU: each of its output pixels reads up to $2^{20}$ filtered samples, and it is only there for old projects. The kernels
 are written in the dialect of SupportExt's GPU layer ([SupportExt/doc/gpu-layer.md](../SupportExt/doc/gpu-layer.md)),
-one source that is OpenCL C, the Metal Shading Language, and C++ for the tests.
+one source that is OpenCL C, the Metal Shading Language, CUDA C++, and C++ for the tests. OpenCL and Metal compile it
+when the plug-in first renders with it. For CUDA, the build of the plug-in compiles it, with clang, into PTX, NVIDIA's
+portable assembly, which the driver then translates for its GPU. CUDA is a build option (`OFXMISC_GPU_CUDA`, not on
+macOS): a plug-in built without it has no CUDA kernels, and doesn't declare CUDA to the host.
 
 ```mermaid
 flowchart LR

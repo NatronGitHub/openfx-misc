@@ -20,11 +20,13 @@ set -eo pipefail
 case "$1" in
     base)
         # tar and zstd for actions/cache; python3.11 and perl for smoketest.sh; zlib; expat-devel
-        # for hostDemo. (The OSMesa build tools are release.yml's, only without the prebuilt OSMesa.)
+        # for hostDemo; clang (22.1.8 on 2027-01-01, with the NVPTX target) for the CUDA kernels only
+        # (OFXMISC_GPU_CUDA: no CUDA Toolkit), not for the C++ code. (The OSMesa build tools are
+        # release.yml's, only without the prebuilt OSMesa.)
         dnf -y -q install dnf-plugins-core epel-release
         dnf config-manager --set-enabled crb
         dnf -y -q install gcc-toolset-14-gcc-c++ cmake ninja-build git patch xz bzip2 tar zstd \
-            python3.11 zlib-devel \
+            python3.11 zlib-devel clang \
             pkgconf-pkg-config perl file which diffutils findutils binutils expat-devel
         ln -sf /usr/bin/python3.11 /usr/local/bin/python3 # (EL9's python3 is 3.9)
         # The container runs as root, and the workspace belongs to the runner's user: let git use

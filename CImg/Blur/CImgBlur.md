@@ -366,11 +366,12 @@ own buffers, allocated before the parallel region.
 
 The cost of [section 9](#9-cost) is bounded per pixel, but every pixel is still read and written several times per
 axis. Blur 5, Laplacian 5, Sharpen 5, Soften 5 and ErodeBlur 5 can therefore also render on the GPU, with the
-OpenCL and Metal buffers of OFX 1.5, through SupportExt's GPU layer
+OpenCL, Metal and CUDA buffers of OFX 1.5, through SupportExt's GPU layer
 ([SupportExt/doc/gpu-layer.md](../../SupportExt/doc/gpu-layer.md)), whose kernel dialect compiles one source for
-both. This section says which renders take that path, how the stages of the CPU render map to kernels, and how
-close the result stays to the CPU's. The CPU render is unchanged and stays the default: a host that enables no GPU
-API, an OFX 1.4 host among them, never takes this path.
+the three. CUDA needs its kernels compiled when the plug-in is built (the CMake option `OFXMISC_GPU_CUDA`, not on
+macOS); a build without them doesn't declare CUDA to the host. This section says which renders take that path, how
+the stages of the CPU render map to kernels, and how close the result stays to the CPU's. The CPU render is
+unchanged and stays the default: a host that enables no GPU API, an OFX 1.4 host among them, never takes this path.
 
 **Which renders.** The GPU path covers the current filters of Blur 5: the FIR Gaussian and the sampled Box,
 Triangle and Quadratic, with or without the Quality reduction, without derivatives, with the Black or Nearest

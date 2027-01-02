@@ -55,6 +55,12 @@ tests+=(
     "CImgBlur FIR Quality infinity|net.sf.cimg.CImgBlur|filter|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0"
     # (with (Un)premult, the alpha is left unchanged, openfx-supportext#414: the blurred colour times the input alpha, 1)
     "CImgBlur FIR Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.448950,0.448950,0.448950,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0 --window 7,24,8,25"
+    # RGB and Alpha images (the GPU's sums hold 4 channels, whatever the image has: CImgBlurKernels.h), at full
+    # resolution and reduced: each channel is blurred as in an RGBA image (the peaks of "mask 1.5" and "Box Quality 0")
+    "CImgBlur RGB|net.sf.cimg.CImgBlur|filter|float|comps=RGB+max=0.893,0.893,0.893+tol=1e-3||--components rgba,rgb,alpha -i Source=checker:8#rgb -i Mask=solid:1,1,1,1 size=5,5 expandRoD=0"
+    "CImgBlur RGB, Box Quality 0|net.sf.cimg.CImgBlur|filter|float|comps=RGB+max=0.515125,0.515125,0.515125+tol=1e-5||--components rgba,rgb,alpha -i Source=checker:8#rgb -i Mask=none size=40,40 filter=2 quality=0 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Alpha|net.sf.cimg.CImgBlur|filter|float|comps=Alpha+max=0.893+tol=1e-3||--components rgba,rgb,alpha -i Source=checker:8#alpha -i Mask=solid:1,1,1,1 size=5,5 expandRoD=0"
+    "CImgBlur Alpha, Box Quality 0|net.sf.cimg.CImgBlur|filter|float|comps=Alpha+max=0.515125+tol=1e-5||--components rgba,rgb,alpha -i Source=checker:8#alpha -i Mask=none size=40,40 filter=2 quality=0 expandRoD=0 --frames 0 --window 100,100,300,250"
     # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 gives the blur (its
     # peak, 0.893), a mask of -0.5 the checker (in [0, 1]); unclamped, the peak is 0.84 and -0.5 leaves [0, 1]
     "CImgBlur mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.893,0.893,0.893,0.893+tol=1e-3||-i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
