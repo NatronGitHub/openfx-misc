@@ -161,7 +161,7 @@ tests+=(
     "GodRays GPU deringing black outside 0 max|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Keys deringing=1 black_outside=0 max=1 --frames 0"
     "GodRays GPU clamp invert|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Rifman clamp=1 invert=1 --frames 0"
     "GodRays GPU rotate 170 skew|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 scale=1.4,0.8 rotate=170 skewX=0.4 steps=3 --frames 0"
-    "GodRays GPU small source, black outside 0|net.sf.openfx.GodRays|filter|float|nonconst||$_a black_outside=0 gamma=2,1,1,1 --frames 0 --window 0,0,300,250"
+    "GodRays GPU small source, black outside 0|net.sf.openfx.GodRays|filter|float|nonconst||$_a black_outside=0 gamma=20,1,1,1 --frames 0 --window 0,0,300,250"
     "GodRays GPU PAR 2|net.sf.openfx.GodRays|filter|float|nonconst||$_a --par=2 --frames 0"
     "GodRays GPU scale 0.5|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=checker:5 scale=0.6,0.7 rotate=25 --scale 0.5 --frames 0"
     "GodRays GPU scale 0.5,0.25|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=checker:5 scale=0.6,0.7 rotate=25 filter=Box --scale 0.5,0.25 --frames 0"
